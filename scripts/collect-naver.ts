@@ -14,13 +14,15 @@ import { loadEnv } from "./lib/env";
 import { getDb } from "../src/db/client";
 import { ensureSchema } from "../src/db/schema";
 import { kstToday, nowIso } from "./lib/dates";
+import { parsePriceToManwon } from "./lib/naver-client";
 import {
-  fetchArticlesPage,
-  fetchChildRegions,
-  fetchComplexes,
-  parsePriceToManwon,
-} from "./lib/naver-client";
-import type { FinComplex } from "./lib/naver-fin-client";
+  fetchFinArticlesPage,
+  fetchFinChildRegions,
+  fetchFinComplexDetail,
+  fetchFinComplexes,
+  type FinComplex,
+  type FinCursor,
+} from "./lib/naver-fin-client";
 import type { Client, InStatement } from "@libsql/client";
 
 // 수집 대상: 서울, 인천 + 경기(광명·안양·고양·부천·군포·의왕)
@@ -68,7 +70,7 @@ export async function discoverRegions(db: Client): Promise<void> {
   console.log("지역(동) 목록 발견 중...");
   const stmts: InStatement[] = [];
   for (const target of TARGETS) {
-    const divisions = await fetchChildRegions(target.seedCortarNo);
+    const divisions = await fetchFinChildRegions(target.seedCortarNo);
     for (const dvsn of divisions) {
       let city: string;
       if (target.cityFilter) {
@@ -78,7 +80,7 @@ export async function discoverRegions(db: Client): Promise<void> {
       } else {
         city = target.city;
       }
-      const dongs = await fetchChildRegions(dvsn.cortarNo);
+      const dongs = await fetchFinChildRegions(dvsn.cortarNo);
       for (const dong of dongs) {
         stmts.push({
           sql: `INSERT INTO regions (cortar_no, name, city, division, lat, lng, active)
@@ -120,9 +122,11 @@ export async function collectComplexArticles(
   const stmts: InStatement[] = [];
   const now = nowIso();
 
-  let reachedCap = false; // 가격 오름차순(order=prc) — 10억 도달 시 이후 페이지 수집 중단
+  let reachedCap = false; // 가격 오름차순(PRICE_ASC) — 10억 도달 시 이후 페이지 수집 중단
+  let cursor: FinCursor | undefined;
   for (let page = 1; page <= MAX_ARTICLE_PAGES; page++) {
-    const { articleList, isMoreData } = await fetchArticlesPage(complexNo, page);
+    const { articleList, isMoreData, cursor: nextCursor } = await fetchFinArticlesPage(complexNo, cursor);
+    cursor = nextCursor;
     for (const a of articleList) {
       if (a.tradeTypeCode !== "A1") continue;
       if (seen.has(a.articleNo)) continue;
@@ -131,6 +135,8 @@ export async function collectComplexArticles(
       if (price >= MAX_PRICE_MANWON) { reachedCap = true; break; } // 10억 이상 → 이하 매물 없음
       seen.add(a.articleNo);
 
+      // fin 목록 응답에는 태그가 없다. 태그를 못 받았으면 기존 tag_list를 덮어쓰지 않는다.
+      const hasTags = a.tagList !== undefined;
       const prev = existing.get(a.articleNo);
       if (prev === undefined) {
         stmts.push({
@@ -140,7 +146,7 @@ export async function collectComplexArticles(
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
                 ON CONFLICT(article_no) DO UPDATE SET
                   price=excluded.price, last_seen_at=excluded.last_seen_at, is_active=1,
-                  description=excluded.description, tag_list=excluded.tag_list,
+                  description=excluded.description,${hasTags ? " tag_list=excluded.tag_list," : ""}
                   same_addr_cnt=excluded.same_addr_cnt, confirm_ymd=excluded.confirm_ymd`,
           args: [
             a.articleNo, complexNo, price, a.area1 ?? null, a.area2 ?? null, a.areaName ?? null,
@@ -156,10 +162,10 @@ export async function collectComplexArticles(
       } else {
         stmts.push({
           sql: `UPDATE articles SET price=?, last_seen_at=?, is_active=1, description=?,
-                  tag_list=?, same_addr_cnt=?, confirm_ymd=?, floor_info=?
+                  ${hasTags ? "tag_list=?, " : ""}same_addr_cnt=?, confirm_ymd=?, floor_info=?
                 WHERE article_no=?`,
           args: [
-            price, now, a.articleFeatureDesc ?? null, JSON.stringify(a.tagList ?? []),
+            price, now, a.articleFeatureDesc ?? null, ...(hasTags ? [JSON.stringify(a.tagList)] : []),
             a.sameAddrCnt ?? 1, a.articleConfirmYmd ?? null, a.floorInfo ?? null, a.articleNo,
           ],
         });
@@ -184,14 +190,57 @@ export async function collectComplexArticles(
   return seen.size;
 }
 
-/** 동의 아파트 단지 목록을 받아 complexes에 반영하고 그 목록을 돌려준다 — 빈 구현(다음 커밋에서 채운다). */
+/**
+ * 동의 아파트 단지 목록을 받아 complexes에 반영하고 그 목록을 돌려준다.
+ * fin 목록 응답에는 좌표·동 수가 없다 → DB에 없는 단지만 상세를 한 번 받아 채우고,
+ * 이미 있는 단지는 좌표·동 수를 그대로 둔다.
+ */
 export async function syncRegionComplexes(
   db: Client,
   cortarNo: string,
   now: string
 ): Promise<FinComplex[]> {
-  void db; void cortarNo; void now;
-  return [];
+  const complexes = await fetchFinComplexes(cortarNo);
+  if (complexes.length === 0) return complexes;
+
+  const knownRs = await db.execute({
+    sql: `SELECT complex_no FROM complexes WHERE complex_no IN (${complexes.map(() => "?").join(",")})`,
+    args: complexes.map((c) => c.complexNo),
+  });
+  const known = new Set(knownRs.rows.map((r) => String(r.complex_no)));
+
+  const stmts: InStatement[] = [];
+  for (const c of complexes) {
+    if (known.has(c.complexNo)) {
+      stmts.push({
+        sql: `UPDATE complexes SET name=?, cortar_no=?, total_households=?, use_approve_ymd=?,
+                deal_count=?, updated_at=? WHERE complex_no=?`,
+        args: [
+          c.complexName, c.cortarNo, c.totalHouseholdCount ?? null, c.useApproveYmd ?? null,
+          c.dealCount ?? 0, now, c.complexNo,
+        ],
+      });
+    } else {
+      const d = await fetchFinComplexDetail(c.complexNo);
+      stmts.push({
+        sql: `INSERT INTO complexes (complex_no, name, cortar_no, lat, lng, total_households,
+                total_buildings, use_approve_ymd, deal_count, updated_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              ON CONFLICT(complex_no) DO UPDATE SET
+                name=excluded.name, cortar_no=excluded.cortar_no, lat=excluded.lat, lng=excluded.lng,
+                total_households=excluded.total_households, total_buildings=excluded.total_buildings,
+                use_approve_ymd=excluded.use_approve_ymd, deal_count=excluded.deal_count,
+                updated_at=excluded.updated_at`,
+        args: [
+          c.complexNo, c.complexName, c.cortarNo, d.latitude, d.longitude,
+          c.totalHouseholdCount ?? null, d.totalBuildingCount,
+          c.useApproveYmd ?? null, c.dealCount ?? 0, now,
+        ],
+      });
+    }
+  }
+  await db.batch(stmts, "write");
+  return complexes;
 }
 
 /** 호가 기반 집계: complex_area_stats(ask 컬럼) + complex_daily_stats */
@@ -304,23 +353,7 @@ async function main() {
     const now = nowIso();
 
     for (const [i, region] of regions.entries()) {
-      const complexes = await fetchComplexes(String(region.cortar_no));
-      const stmts: InStatement[] = complexes.map((c) => ({
-        sql: `INSERT INTO complexes (complex_no, name, cortar_no, lat, lng, total_households,
-                total_buildings, use_approve_ymd, deal_count, updated_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-              ON CONFLICT(complex_no) DO UPDATE SET
-                name=excluded.name, cortar_no=excluded.cortar_no, lat=excluded.lat, lng=excluded.lng,
-                total_households=excluded.total_households, total_buildings=excluded.total_buildings,
-                use_approve_ymd=excluded.use_approve_ymd, deal_count=excluded.deal_count,
-                updated_at=excluded.updated_at`,
-        args: [
-          c.complexNo, c.complexName, c.cortarNo, c.latitude, c.longitude,
-          c.totalHouseholdCount ?? null, c.totalBuildingCount ?? null,
-          c.useApproveYmd ?? null, c.dealCount ?? 0, now,
-        ],
-      }));
-      if (stmts.length > 0) await db.batch(stmts, "write");
+      const complexes = await syncRegionComplexes(db, String(region.cortar_no), now);
 
       let withDeals = complexes.filter((c) => (c.dealCount ?? 0) > 0);
       if (opts.maxComplexes) withDeals = withDeals.slice(0, opts.maxComplexes);
