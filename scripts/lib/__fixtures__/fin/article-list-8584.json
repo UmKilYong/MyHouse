@@ -1,0 +1,367 @@
+{
+ "isSuccess": true,
+ "detailCode": "success",
+ "message": "",
+ "result": {
+  "seed": "ed1ff6df-ee7f-4f2a-8e7d-843dc4ef4280",
+  "lastInfo": [
+   0,
+   -519.9721145733531,
+   "2660774264"
+  ],
+  "hasNextPage": false,
+  "totalCount": 8,
+  "list": [
+   {
+    "representativeArticleInfo": {
+     "complexName": "주공(율목주공)",
+     "complexNumber": 8584,
+     "articleNumber": "2665340969",
+     "articleName": "주공(율목주공)",
+     "dongName": "103",
+     "tradeType": "A1",
+     "realEstateType": "A01",
+     "spaceInfo": {
+      "supplySpace": 79.91,
+      "contractSpace": 96.15,
+      "exclusiveSpace": 59.89,
+      "landSpace": 14473,
+      "floorSpace": 0,
+      "supplySpaceName": "79",
+      "exclusiveSpaceName": "59.89",
+      "nameType": ""
+     },
+     "landInfo": {},
+     "buildingInfo": {
+      "buildingConjunctionDateType": "CDY01",
+      "buildingConjunctionDate": "20000630",
+      "approvalElapsedYear": 27
+     },
+     "verificationInfo": {
+      "verificationType": "NDOC1",
+      "isAssociationArticle": false,
+      "exposureStartDate": "2026-12-02",
+      "articleConfirmDate": "2026-12-02"
+     },
+     "brokerInfo": {
+      "cpId": "fine",
+      "brokerageName": "학사공인중개사",
+      "brokerName": "부동산포스",
+      "cpOutLinkType": "CP_NAME"
+     },
+     "articleDetail": {
+      "direction": "SS",
+      "directionStandard": "거실 기준",
+      "articleFeatureDescription": "수리산  전망이 너무아름다운집.  입주일짜 조정가능해요.",
+      "directTrade": false,
+      "floorInfo": "19/20",
+      "floorDetailInfo": {
+       "targetFloor": "19",
+       "totalFloor": "20",
+       "groundTotalFloor": "-",
+       "undergroundTotalFloor": "-",
+       "floorType": "10",
+       "residenceType": "1"
+      },
+      "isSafeLessorOfHug": false
+     },
+     "articleMediaDto": {
+      "imageCount": 0,
+      "isVrExposed": false,
+      "photos": []
+     },
+     "articleMedia": {
+      "imageCount": 0,
+      "isVrExposed": false,
+      "photos": []
+     },
+     "address": {
+      "city": "경기도",
+      "division": "안양시 만안구",
+      "sector": "안양동",
+      "legalDivisionNumber": "4117110100",
+      "coordinates": {
+       "xCoordinate": 126.90983,
+       "yCoordinate": 37.39405
+      }
+     },
+     "priceInfo": {
+      "dealPrice": 450000000,
+      "warrantyPrice": 0,
+      "rentPrice": 0,
+      "managementFeeAmount": 160000,
+      "priceChangeStatus": 0
+     }
+    },
+    "duplicatedArticleInfo": {
+     "representativePriceInfo": {
+      "dealPrice": {
+       "minPrice": 450000000,
+       "maxPrice": 450000000
+      },
+      "warrantyPrice": {
+       "minPrice": 0,
+       "maxPrice": 0
+      },
+      "rentPrice": {
+       "minPrice": 0,
+       "maxPrice": 0
+      },
+      "premiumPrice": {
+       "minPrice": 0,
+       "maxPrice": 0
+      }
+     },
+     "realtorCount": 2,
+     "directTradeCount": 0,
+     "articleInfoList": [
+      {
+       "complexName": "주공(율목주공)",
+       "complexNumber": 8584,
+       "articleNumber": "2665340969",
+       "articleName": "주공(율목주공)",
+       "dongName": "103",
+       "tradeType": "A1",
+       "realEstateType": "A01",
+       "spaceInfo": {
+        "supplySpace": 79.91,
+        "contractSpace": 96.15,
+        "exclusiveSpace": 59.89,
+        "landSpace": 14473,
+        "floorSpace": 0,
+        "supplySpaceName": "79",
+        "exclusiveSpaceName": "59.89",
+        "nameType": ""
+       },
+       "landInfo": {},
+       "buildingInfo": {
+        "buildingConjunctionDateType": "CDY01",
+        "buildingConjunctionDate": "20000630",
+        "approvalElapsedYear": 27
+       },
+       "verificationInfo": {
+        "verificationType": "NDOC1",
+        "isAssociationArticle": false,
+        "exposureStartDate": "2026-12-02",
+        "articleConfirmDate": "2026-12-02"
+       },
+       "brokerInfo": {
+        "cpId": "fine",
+        "brokerageName": "학사공인중개사",
+        "brokerName": "부동산포스",
+        "cpOutLinkType": "CP_NAME"
+       },
+       "articleDetail": {
+        "direction": "SS",
+        "directionStandard": "거실 기준",
+        "articleFeatureDescription": "수리산  전망이 너무아름다운집.  입주일짜 조정가능해요.",
+        "directTrade": false,
+        "floorInfo": "19/20",
+        "floorDetailInfo": {
+         "targetFloor": "19",
+         "totalFloor": "20",
+         "groundTotalFloor": "-",
+         "undergroundTotalFloor": "-",
+         "floorType": "10",
+         "residenceType": "1"
+        },
+        "isSafeLessorOfHug": false
+       },
+       "articleMediaDto": {
+        "imageCount": 0,
+        "isVrExposed": false,
+        "photos": []
+       },
+       "articleMedia": {
+        "imageCount": 0,
+        "isVrExposed": false,
+        "photos": []
+       },
+       "address": {
+        "city": "경기도",
+        "division": "안양시 만안구",
+        "sector": "안양동",
+        "legalDivisionNumber": "4117110100",
+        "coordinates": {
+         "xCoordinate": 126.90983,
+         "yCoordinate": 37.39405
+        }
+       },
+       "priceInfo": {
+        "dealPrice": 450000000,
+        "warrantyPrice": 0,
+        "rentPrice": 0,
+        "managementFeeAmount": 160000,
+        "priceChangeStatus": 0
+       },
+       "haveFavorite": false
+      },
+      {
+       "complexName": "주공(율목주공)",
+       "complexNumber": 8584,
+       "articleNumber": "2663701879",
+       "articleName": "주공(율목주공)",
+       "dongName": "103",
+       "tradeType": "A1",
+       "realEstateType": "A01",
+       "spaceInfo": {
+        "supplySpace": 79.91,
+        "contractSpace": 96.15,
+        "exclusiveSpace": 59.89,
+        "landSpace": 14473,
+        "floorSpace": 0,
+        "supplySpaceName": "79",
+        "exclusiveSpaceName": "59.89",
+        "nameType": ""
+       },
+       "landInfo": {},
+       "buildingInfo": {
+        "buildingConjunctionDateType": "CDY01",
+        "buildingConjunctionDate": "20000630",
+        "approvalElapsedYear": 27
+       },
+       "verificationInfo": {
+        "verificationType": "NDOC1",
+        "isAssociationArticle": false,
+        "exposureStartDate": "2026-11-24",
+        "articleConfirmDate": "2026-11-24"
+       },
+       "brokerInfo": {
+        "cpId": "ten",
+        "brokerageName": "학사공인중개사사무소",
+        "brokerName": "텐컴즈",
+        "cpOutLinkType": "CP_NAME"
+       },
+       "articleDetail": {
+        "direction": "SS",
+        "directionStandard": "거실 기준",
+        "articleFeatureDescription": "입주일자는 자유롭게 맞출수있어요",
+        "directTrade": false,
+        "floorInfo": "19/20",
+        "floorDetailInfo": {
+         "targetFloor": "19",
+         "totalFloor": "20",
+         "groundTotalFloor": "-",
+         "undergroundTotalFloor": "-",
+         "floorType": "10",
+         "residenceType": "1"
+        },
+        "isSafeLessorOfHug": false
+       },
+       "articleMediaDto": {
+        "imageCount": 0,
+        "isVrExposed": false,
+        "photos": []
+       },
+       "articleMedia": {
+        "imageCount": 0,
+        "isVrExposed": false,
+        "photos": []
+       },
+       "address": {
+        "city": "경기도",
+        "division": "안양시 만안구",
+        "sector": "안양동",
+        "legalDivisionNumber": "4117110100",
+        "coordinates": {
+         "xCoordinate": 126.90983,
+         "yCoordinate": 37.39405
+        }
+       },
+       "priceInfo": {
+        "dealPrice": 450000000,
+        "warrantyPrice": 0,
+        "rentPrice": 0,
+        "managementFeeAmount": 160000,
+        "priceChangeStatus": 0
+       },
+       "haveFavorite": false
+      }
+     ]
+    }
+   },
+   {
+    "representativeArticleInfo": {
+     "complexName": "주공(율목주공)",
+     "complexNumber": 8584,
+     "articleNumber": "2665675950",
+     "articleName": "주공(율목주공)",
+     "dongName": "104",
+     "tradeType": "A1",
+     "realEstateType": "A01",
+     "spaceInfo": {
+      "supplySpace": 66.52,
+      "contractSpace": 80.03,
+      "exclusiveSpace": 49.85,
+      "landSpace": 14473,
+      "floorSpace": 0,
+      "supplySpaceName": "66",
+      "exclusiveSpaceName": "49.85",
+      "nameType": ""
+     },
+     "landInfo": {},
+     "buildingInfo": {
+      "buildingConjunctionDateType": "CDY01",
+      "buildingConjunctionDate": "20000630",
+      "approvalElapsedYear": 27
+     },
+     "verificationInfo": {
+      "verificationType": "DOC",
+      "isAssociationArticle": false,
+      "exposureStartDate": "2026-12-03",
+      "articleConfirmDate": "2026-12-03"
+     },
+     "brokerInfo": {
+      "cpId": "bizmk",
+      "brokerageName": "신성공인중개사",
+      "brokerName": "매경부동산",
+      "cpOutLinkType": "CP_NAME"
+     },
+     "articleDetail": {
+      "direction": "SS",
+      "directionStandard": "거실 기준",
+      "articleFeatureDescription": "로얄층  부분수리  이사협의  ",
+      "directTrade": false,
+      "floorInfo": "17/18",
+      "floorDetailInfo": {
+       "targetFloor": "17",
+       "totalFloor": "18",
+       "groundTotalFloor": "-",
+       "undergroundTotalFloor": "-",
+       "floorType": "10",
+       "residenceType": "1"
+      },
+      "isSafeLessorOfHug": false
+     },
+     "articleMediaDto": {
+      "imageCount": 0,
+      "isVrExposed": false,
+      "photos": []
+     },
+     "articleMedia": {
+      "imageCount": 0,
+      "isVrExposed": false,
+      "photos": []
+     },
+     "address": {
+      "city": "경기도",
+      "division": "안양시 만안구",
+      "sector": "안양동",
+      "legalDivisionNumber": "4117110100",
+      "coordinates": {
+       "xCoordinate": 126.91063,
+       "yCoordinate": 37.39418
+      }
+     },
+     "priceInfo": {
+      "dealPrice": 330000000,
+      "warrantyPrice": 0,
+      "rentPrice": 0,
+      "managementFeeAmount": 130000,
+      "priceChangeStatus": 0
+     }
+    }
+   }
+  ]
+ }
+}

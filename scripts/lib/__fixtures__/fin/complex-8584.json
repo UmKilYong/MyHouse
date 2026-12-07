@@ -1,0 +1,49 @@
+{
+ "isSuccess": true,
+ "detailCode": "success",
+ "message": "",
+ "result": {
+  "name": "주공(율목주공)",
+  "type": "A01",
+  "address": {
+   "legalDivisionNumber": "4117110100",
+   "legalDivisionLevel": "EUP",
+   "city": "경기도",
+   "division": "안양시 만안구",
+   "sector": "안양동",
+   "jibun": "969-1",
+   "roadName": "병목안로110번길 12",
+   "zipCode": "14012"
+  },
+  "coordinates": {
+   "xCoordinate": 126.910219,
+   "yCoordinate": 37.394278
+  },
+  "totalHouseholdNumber": 339,
+  "leaseHouseholdNumber": 0,
+  "dongCount": 4,
+  "hasBuildingHoInfo": true,
+  "constructionCompany": "대양건설(주)",
+  "isServicedResidence": false,
+  "buildingRatioInfo": {
+   "floorAreaRatio": 204,
+   "buildingCoverageRatio": 16
+  },
+  "useApprovalDate": "20000630",
+  "approvalElapsedYear": 27,
+  "parkingInfo": {
+   "totalParkingCount": 328,
+   "parkingCountPerHousehold": 0.96
+  },
+  "heatingAndCoolingInfo": {
+   "heatingAndCoolingSystemType": "HT001",
+   "heatingEnergyType": "HF001"
+  },
+  "managementOfficeContact": "",
+  "monopolyRestrictionType": "N",
+  "isRestrictedTransferOfReconstructionAssociationMembership": false,
+  "isComplexTourExist": false,
+  "highestDongFloor": 20,
+  "lowestDongFloor": 18
+ }
+}

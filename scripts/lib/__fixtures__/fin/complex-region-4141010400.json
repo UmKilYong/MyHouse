@@ -1,0 +1,83 @@
+{
+ "isSuccess": true,
+ "detailCode": "success",
+ "message": "",
+ "result": {
+  "hasNextPage": false,
+  "totalCount": 56,
+  "list": [
+   {
+    "complexInfo": {
+     "complexNumber": 101283,
+     "name": "래미안하이어스",
+     "type": "A01",
+     "totalHouseholdNumber": 2644,
+     "useApprovalDate": "20100920",
+     "approvalElapsedYear": 17
+    },
+    "articleCountInfo": {
+     "dealCount": 101,
+     "leaseDepositCount": 11,
+     "leaseMonthlyCount": 9,
+     "leaseShortTerm": 0
+    },
+    "haveFavorite": false,
+    "isComplexTourExist": true
+   },
+   {
+    "complexInfo": {
+     "complexNumber": 2906,
+     "name": "주몽주공10단지",
+     "type": "A01",
+     "totalHouseholdNumber": 2118,
+     "useApprovalDate": "19950503",
+     "approvalElapsedYear": 32
+    },
+    "articleCountInfo": {
+     "dealCount": 31,
+     "leaseDepositCount": 0,
+     "leaseMonthlyCount": 0,
+     "leaseShortTerm": 0
+    },
+    "haveFavorite": false,
+    "isComplexTourExist": false
+   },
+   {
+    "complexInfo": {
+     "complexNumber": 110332,
+     "name": "센트로601",
+     "type": "A02",
+     "totalHouseholdNumber": 601,
+     "useApprovalDate": "20180223",
+     "approvalElapsedYear": 9
+    },
+    "articleCountInfo": {
+     "dealCount": 45,
+     "leaseDepositCount": 0,
+     "leaseMonthlyCount": 8,
+     "leaseShortTerm": 0
+    },
+    "haveFavorite": false,
+    "isComplexTourExist": false
+   },
+   {
+    "complexInfo": {
+     "complexNumber": 2905,
+     "name": "산본주공11단지",
+     "type": "A04",
+     "totalHouseholdNumber": 1400,
+     "useApprovalDate": "19910825",
+     "approvalElapsedYear": 36
+    },
+    "articleCountInfo": {
+     "dealCount": 32,
+     "leaseDepositCount": 1,
+     "leaseMonthlyCount": 1,
+     "leaseShortTerm": 0
+    },
+    "haveFavorite": false,
+    "isComplexTourExist": false
+   }
+  ]
+ }
+}

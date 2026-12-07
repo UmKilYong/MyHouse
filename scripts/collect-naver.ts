@@ -20,6 +20,7 @@ import {
   fetchComplexes,
   parsePriceToManwon,
 } from "./lib/naver-client";
+import type { FinComplex } from "./lib/naver-fin-client";
 import type { Client, InStatement } from "@libsql/client";
 
 // 수집 대상: 서울, 인천 + 경기(광명·안양·고양·부천·군포·의왕)
@@ -63,7 +64,7 @@ function cityOfDivision(divisionName: string, filter: string[]): string | null {
   return filter.find((c) => divisionName.startsWith(c)) ?? null;
 }
 
-async function discoverRegions(db: Client): Promise<void> {
+export async function discoverRegions(db: Client): Promise<void> {
   console.log("지역(동) 목록 발견 중...");
   const stmts: InStatement[] = [];
   for (const target of TARGETS) {
@@ -100,7 +101,7 @@ interface ArticleRow {
   price: number;
 }
 
-async function collectComplexArticles(
+export async function collectComplexArticles(
   db: Client,
   complexNo: string,
   graceCutoffIso: string
@@ -181,6 +182,16 @@ async function collectComplexArticles(
 
   if (stmts.length > 0) await db.batch(stmts, "write");
   return seen.size;
+}
+
+/** 동의 아파트 단지 목록을 받아 complexes에 반영하고 그 목록을 돌려준다 — 빈 구현(다음 커밋에서 채운다). */
+export async function syncRegionComplexes(
+  db: Client,
+  cortarNo: string,
+  now: string
+): Promise<FinComplex[]> {
+  void db; void cortarNo; void now;
+  return [];
 }
 
 /** 호가 기반 집계: complex_area_stats(ask 컬럼) + complex_daily_stats */
@@ -357,7 +368,10 @@ async function main() {
   }
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+// 직접 실행했을 때만 수집을 돌린다 (테스트에서 import 할 때는 돌리지 않는다)
+if (require.main === module) {
+  main().catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
+}

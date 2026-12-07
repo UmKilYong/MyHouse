@@ -1,0 +1,32 @@
+{
+ "isSuccess": true,
+ "result": [
+  {
+   "legalDivisionNumber": "4117110300",
+   "legalDivisionName": "박달동",
+   "legalDivisionLevelType": "EUP",
+   "coordinates": {
+    "xCoordinate": 126.8911,
+    "yCoordinate": 37.3969
+   }
+  },
+  {
+   "legalDivisionNumber": "4117110200",
+   "legalDivisionName": "석수동",
+   "legalDivisionLevelType": "EUP",
+   "coordinates": {
+    "xCoordinate": 126.922188,
+    "yCoordinate": 37.426193
+   }
+  },
+  {
+   "legalDivisionNumber": "4117110100",
+   "legalDivisionName": "안양동",
+   "legalDivisionLevelType": "EUP",
+   "coordinates": {
+    "xCoordinate": 126.924304,
+    "yCoordinate": 37.390226
+   }
+  }
+ ]
+}
