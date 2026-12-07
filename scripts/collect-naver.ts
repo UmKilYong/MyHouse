@@ -51,6 +51,10 @@ function parseArgs() {
     refreshRegions: args.includes("--refresh-regions"),
     resume: args.includes("--resume"),
     maxComplexes: get("--max-complexes") ? Number(get("--max-complexes")) : undefined,
+    // 병렬 드라이버용: 자식(도시별)은 수집만 하고 마무리는 건너뛴다(--skip-finalize),
+    // 드라이버가 전체 수집 후 마무리만 1회 실행한다(--finalize-only).
+    skipFinalize: args.includes("--skip-finalize"),
+    finalizeOnly: args.includes("--finalize-only"),
   };
 }
 
@@ -219,6 +223,23 @@ async function updateAskStats(db: Client): Promise<void> {
   );
 }
 
+/** 수집 후 마무리: 호가 통계 재계산 + 30일+ 미노출 매물 하드삭제. 전역 작업이라 1회면 충분. */
+async function runFinalize(db: Client): Promise<void> {
+  await updateAskStats(db);
+  // 하드 삭제: HARD_DELETE_DAYS(기본 30일) 이상 안 보인 매물은 완전 삭제 (로컬·이력 정리)
+  const deleteCutoffIso = daysAgoIso(HARD_DELETE_DAYS);
+  await db.execute({
+    sql: `DELETE FROM article_price_history WHERE article_no IN
+            (SELECT article_no FROM articles WHERE last_seen_at < ?)`,
+    args: [deleteCutoffIso],
+  });
+  const del = await db.execute({
+    sql: `DELETE FROM articles WHERE last_seen_at < ?`,
+    args: [deleteCutoffIso],
+  });
+  if (Number(del.rowsAffected) > 0) console.log(`하드 삭제(30일+ 미노출): ${del.rowsAffected}건`);
+}
+
 async function main() {
   loadEnv();
   const opts = parseArgs();
@@ -234,6 +255,17 @@ async function main() {
   const runId = Number(runRs.rows[0].id);
 
   try {
+    // --finalize-only: 수집은 건너뛰고 마무리(통계·하드삭제)만. 병렬 드라이버가 전체 수집 후 호출.
+    if (opts.finalizeOnly) {
+      await runFinalize(db);
+      await db.execute({
+        sql: `UPDATE collect_runs SET finished_at=?, status='success', detail=? WHERE id=?`,
+        args: [nowIso(), JSON.stringify({ finalizeOnly: true }), runId],
+      });
+      console.log("finalize 완료 (호가 통계 재계산 + 하드삭제)");
+      return;
+    }
+
     const regionCount = await db.execute(`SELECT COUNT(*) AS c FROM regions`);
     if (Number(regionCount.rows[0].c) === 0 || opts.refreshRegions) {
       await discoverRegions(db);
@@ -308,20 +340,8 @@ async function main() {
       );
     }
 
-    await updateAskStats(db);
-
-    // 하드 삭제: HARD_DELETE_DAYS(기본 30일) 이상 안 보인 매물은 완전 삭제 (로컬·이력 정리)
-    const deleteCutoffIso = daysAgoIso(HARD_DELETE_DAYS);
-    await db.execute({
-      sql: `DELETE FROM article_price_history WHERE article_no IN
-              (SELECT article_no FROM articles WHERE last_seen_at < ?)`,
-      args: [deleteCutoffIso],
-    });
-    const del = await db.execute({
-      sql: `DELETE FROM articles WHERE last_seen_at < ?`,
-      args: [deleteCutoffIso],
-    });
-    if (Number(del.rowsAffected) > 0) console.log(`하드 삭제(30일+ 미노출): ${del.rowsAffected}건`);
+    // --skip-finalize(병렬 자식)면 마무리는 드라이버가 1회 몰아서 한다.
+    if (!opts.skipFinalize) await runFinalize(db);
 
     await db.execute({
       sql: `UPDATE collect_runs SET finished_at=?, status='success', detail=? WHERE id=?`,

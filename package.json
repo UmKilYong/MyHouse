@@ -12,6 +12,7 @@
     "migrate:d1": "tsx scripts/migrate-d1.ts",
     "sync:d1": "tsx scripts/sync-d1.ts",
     "collect:naver": "tsx scripts/collect-naver.ts",
+    "collect:parallel": "tsx scripts/collect-parallel.ts",
     "collect:trades": "tsx scripts/collect-trades.ts",
     "collect:kb": "tsx scripts/collect-kb.ts",
     "collect": "tsx scripts/collect-naver.ts && tsx scripts/collect-trades.ts"

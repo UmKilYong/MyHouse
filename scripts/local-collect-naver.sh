@@ -25,7 +25,8 @@ if [ -f data/.naver.lock ] && kill -0 "$(cat data/.naver.lock)" 2>/dev/null; the
 fi
 echo $$ > data/.naver.lock
 
-npm run collect:naver >> "$LOG" 2>&1 || echo "수집 비정상 종료 ($?)" >> "$LOG"
+# 도시별 병렬 수집(기본 동시 2). 차단 시 NAVER_PARALLEL/NAVER_DELAY_MS 로 조절.
+npm run collect:parallel >> "$LOG" 2>&1 || echo "수집 비정상 종료 ($?)" >> "$LOG"
 
 rm -f data/.naver.lock
 echo "===== $(date '+%F %T') 네이버 수집 종료 =====" >> "$LOG"
