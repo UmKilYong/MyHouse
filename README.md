@@ -19,7 +19,7 @@
 - **DB**: 로컬 수집은 `data/house.db`(SQLite, 원본), 배포 읽기는 **Cloudflare D1**. 로컬→D1은 델타 동기화(`sync:d1`).
   - D1 무료 제약(쓰기 10만/일, 파라미터 100개, 500MB)을 피하려고 D1엔 **웹앱이 읽는 읽기모델 부분집합만**(활성 매물·집계·KB·최근 실거래·최근 스냅샷) 올리고, 바뀐 행만 값-인라인 SQL로 푸시한다.
 - **수집** (전부 **로컬 Mac의 launchd**로 실행 → 로컬 SQLite 기록 → D1 동기화. 한국 서비스가 GitHub Actions 데이터센터 IP를 차단·타임아웃시키므로 가정용 IP에서 수집한다):
-  - 네이버 매물 호가: KST 08/13/20시 하루 3회 (`com.house.naver-collect`)
+  - 네이버 매물 호가: KST 08/13/20시 하루 3회 (`com.house.naver-collect`). 새 사이트 `fin.land.naver.com`의 비공식 API를 쓴다 — 요청 형식·필드 대응은 [docs/naver-fin-api.md](docs/naver-fin-api.md)
   - 국토부 실거래(CSV, 키 불필요) + **D1 동기화**: 매일 21시 (`com.house.trades-kb`). 일일 100건 제한은 며칠에 걸쳐 이어받음
   - KB시세(보금자리론 판정용): 토요일 21시 (`com.house.trades-kb`가 요일 판별)
   - GitHub Actions(`.github/workflows/collect.yml`)는 **수동 실행(workflow_dispatch)만** — 평소엔 돌지 않아 실패 알람이 없다.
@@ -59,6 +59,14 @@ npm run collect:kb                           # KB시세 (보금자리론 판정�
 npm run collect:kb -- --city 광명시           # 특정 시만
 ```
 
+### 테스트
+
+```bash
+npm test    # 네이버 수집기·fin 클라이언트 (Node 내장 테스트, 네트워크·실제 DB 사용 안 함)
+```
+
+테스트는 `scripts/lib/__fixtures__/fin/`의 실제 응답 사본과 임시 SQLite 파일로 돈다.
+
 ## 무료 배포 절차
 
 1. **키 발급 (전부 무료)**
@@ -81,6 +89,7 @@ npm run collect:kb -- --city 광명시           # 특정 시만
   - `com.house.naver-collect` → `~/.house-collect/naver-collect.sh` : 매물, 08/13/20시. 로그 `~/.house-collect/naver.log`
   - `com.house.trades-kb` → `~/.house-collect/trades-kb.sh` : 실거래 매일 21시 + KB시세 토요일. 로그 `~/.house-collect/trades-kb.log`
 - 저장소의 래퍼 원본: `scripts/local-collect-naver.sh` (나머지 래퍼는 `~/.house-collect/`에만 있고 git 미추적)
+- 매물 래퍼는 시작할 때 네트워크 연결을 기다린다: `fin.land.naver.com`에 10초 간격으로 최대 300초(`NET_WAIT_SEC`) 접속을 시도하고, 끝내 안 되면 그 회차를 건너뛴다. `NET_CHECK_ONLY=1`이면 연결 확인만 한다.
 
 ```bash
 # 등록 / 재적용
@@ -93,7 +102,7 @@ launchctl list | grep house               # 등록 확인
 tail -f ~/.house-collect/naver.log        # 진행 로그
 ```
 
-> Mac이 꺼져 있거나 잠자기면 그 시각 실행은 건너뛰고, 다음 예약 시각(또는 깨어난 뒤)에 다시 돈다. 스크립트가 프로젝트(`~/Documents/...`)를 읽으려면 실행 주체에 **파일 및 폴더(또는 전체 디스크) 접근 권한**이 필요할 수 있다.
+> Mac이 꺼져 있거나 잠자기면 그 시각 실행은 건너뛰고, 다음 예약 시각(또는 깨어난 뒤)에 다시 돈다. 화면이 꺼진 채 잠깐 깨어난 상태(DarkWake)에서는 네트워크가 붙지 않아 건너뛸 수 있다. 스크립트가 프로젝트(`~/Documents/...`)를 읽으려면 실행 주체에 **파일 및 폴더(또는 전체 디스크) 접근 권한**이 필요할 수 있다.
 
 `.github/workflows/collect.yml`은 수동 실행(workflow_dispatch)만 남아 있어 평소엔 돌지 않는다.
 
@@ -110,3 +119,5 @@ tail -f ~/.house-collect/naver.log        # 진행 로그
 ## 주의
 
 네이버 부동산 데이터는 비공식 API로 수집하며 약관 위반 소지가 있다. **개인·가족 용도로만 사용**하고, 재배포·상업적 이용은 하지 않는다.
+
+갱신일 2026-12-07 · 기준 커밋 e8e495b
