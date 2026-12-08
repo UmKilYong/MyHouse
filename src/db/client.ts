@@ -5,18 +5,25 @@ import { getD1, hasD1Config, type ResultSet } from "./d1-http";
 
 let fileClient: Client | null = null;
 
-/** 잠금 대기 시간(ms). DB_BUSY_TIMEOUT_MS 로 바꾼다. */
+const DEFAULT_BUSY_TIMEOUT_MS = 300_000; // 5분
+
+/** 잠금 대기 시간(ms). DB_BUSY_TIMEOUT_MS 로 바꾼다. 비었거나 0 이상의 숫자가 아니면 기본값(5분). */
 export function busyTimeoutMs(raw: string | undefined = process.env.DB_BUSY_TIMEOUT_MS): number {
-  void raw;
-  return 30000;
+  if (raw === undefined || raw.trim() === "") return DEFAULT_BUSY_TIMEOUT_MS;
+  const ms = Number(raw);
+  return Number.isFinite(ms) && ms >= 0 ? ms : DEFAULT_BUSY_TIMEOUT_MS;
 }
 
-/** 로컬 SQLite 파일 연결을 연다. */
+/**
+ * 로컬 SQLite 파일 연결을 연다.
+ * 동시 수집기(naver·trades·sync)가 같은 파일을 써도 충돌하지 않도록:
+ * - WAL = 읽기/쓰기 동시 허용
+ * - timeout = 다른 연결이 쓰기 잠금을 잡고 있으면 즉시 SQLITE_BUSY 대신 이 시간만큼 기다린다.
+ *   PRAGMA busy_timeout 은 transaction() 뒤 새로 열리는 연결에 따라가지 않아, 모든 연결에 적용되는 옵션을 쓴다.
+ */
 export function openLocalDb(url: string, timeoutMs: number = busyTimeoutMs()): Client {
-  void timeoutMs;
-  const client = createClient({ url });
+  const client = createClient({ url, timeout: timeoutMs });
   client.execute("PRAGMA journal_mode=WAL").catch(() => {});
-  client.execute("PRAGMA busy_timeout=30000").catch(() => {});
   return client;
 }
 
@@ -31,13 +38,7 @@ export function getDb(): Client {
       const dir = path.dirname(url.slice("file:".length));
       if (dir && dir !== ".") fs.mkdirSync(dir, { recursive: true });
     }
-    fileClient = createClient({ url });
-    // 동시 수집기(naver·trades·sync)가 같은 파일을 써도 충돌하지 않도록:
-    // WAL = 읽기/쓰기 동시 허용, busy_timeout = 잠금 시 즉시 에러 대신 대기
-    if (url.startsWith("file:")) {
-      fileClient.execute("PRAGMA journal_mode=WAL").catch(() => {});
-      fileClient.execute("PRAGMA busy_timeout=30000").catch(() => {});
-    }
+    fileClient = url.startsWith("file:") ? openLocalDb(url) : createClient({ url });
   }
   return fileClient;
 }
