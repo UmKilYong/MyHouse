@@ -10,7 +10,8 @@ import os from "node:os";
 import path from "node:path";
 import { createClient, type Client } from "@libsql/client";
 import { ensureSchema } from "../src/db/schema";
-import { collectComplexArticles, discoverRegions, syncRegionComplexes } from "./collect-naver";
+import { collectComplexArticles, discoverRegions, runCollect, syncRegionComplexes } from "./collect-naver";
+import { holdWriteLock, type LockHolder } from "./lib/db-lock-holder";
 
 process.env.NAVER_DELAY_MS = "0";
 
@@ -297,4 +298,58 @@ test("discoverRegions: 대상 시군구의 동만 regions에 넣는다 (경기�
   );
   // 대상이 아닌 가평군의 동은 묻지 않는다
   assert.equal(calls.some((c) => c.url.includes("legalDivisionNumber=4182000000")), false);
+});
+
+/** 응답 본문을 읽다가 실패하는 fin 호출 — 재시도 없이 바로 수집 오류가 된다. onCall 은 실패 직전에 한 번 돈다. */
+function installFailingFetch(message: string, onCall: () => Promise<void> = async () => {}): void {
+  mock.method(globalThis, "fetch", async () => {
+    await onCall();
+    return {
+      ok: true,
+      status: 200,
+      text: async () => {
+        throw new Error(message);
+      },
+    } as unknown as Response;
+  });
+}
+
+async function seedRegion(): Promise<void> {
+  await db.execute(
+    `INSERT INTO regions (cortar_no, name, city, division, lat, lng, active)
+     VALUES ('4117110100', '안양동', '테스트시', '테스트시 만안구', 37.39, 126.92, 1)`
+  );
+}
+
+test("runCollect: 수집 중 오류가 나면 collect_runs 에 error 와 원래 오류를 남기고 그 오류로 끝난다", async () => {
+  await seedRegion();
+  installFailingFetch("fin 응답 읽기 실패");
+
+  const err = await runCollect(db, { city: "테스트시", skipFinalize: true }).then(() => null, (e) => e);
+
+  assert.equal(err?.message, "fin 응답 읽기 실패");
+  const rs = await db.execute(`SELECT status, detail, finished_at IS NOT NULL AS finished FROM collect_runs`);
+  assert.deepEqual(
+    rs.rows.map((r) => [r.status, r.detail, r.finished]),
+    [["error", "Error: fin 응답 읽기 실패", 1]]
+  );
+});
+
+test("runCollect: 실패 기록 쓰기까지 DB 잠금으로 실패해도 원래 오류로 끝나고 두 오류가 로그에 남는다", async () => {
+  await seedRegion();
+  // 수집 오류가 나는 순간부터 다른 프로세스가 쓰기 잠금을 잡고 있다 (2026-12-08 서울 수집 실패 상황)
+  let holder: LockHolder | undefined;
+  installFailingFetch("fin 응답 읽기 실패", async () => {
+    holder = await holdWriteLock(`file:${path.join(dir, "test.db")}`);
+  });
+  const logged: string[] = [];
+  mock.method(console, "error", (...args: unknown[]) => {
+    logged.push(args.map(String).join(" "));
+  });
+
+  const err = await runCollect(db, { city: "테스트시", skipFinalize: true }).then(() => null, (e) => e);
+  await holder?.release();
+
+  assert.equal(err?.message, "fin 응답 읽기 실패");
+  assert.equal(logged.filter((line) => line.includes("SQLITE_BUSY")).length, 1);
 });

@@ -43,7 +43,17 @@ const DEACTIVATE_GRACE_DAYS = Number(process.env.DEACTIVATE_GRACE_DAYS || 2);
 const HARD_DELETE_DAYS = Number(process.env.HARD_DELETE_DAYS || 30);
 const daysAgoIso = (days: number) => new Date(Date.now() - days * 86400_000).toISOString();
 
-function parseArgs() {
+/** 수집 1회의 실행 옵션 (명령행 플래그와 1:1) */
+export interface CollectOptions {
+  city?: string;
+  refreshRegions?: boolean;
+  resume?: boolean;
+  maxComplexes?: number;
+  skipFinalize?: boolean;
+  finalizeOnly?: boolean;
+}
+
+function parseArgs(): CollectOptions {
   const args = process.argv.slice(2);
   const get = (flag: string) => {
     const i = args.indexOf(flag);
@@ -300,10 +310,8 @@ async function runFinalize(db: Client): Promise<void> {
   if (Number(del.rowsAffected) > 0) console.log(`하드 삭제(30일+ 미노출): ${del.rowsAffected}건`);
 }
 
-async function main() {
-  loadEnv();
-  const opts = parseArgs();
-  const db = getDb();
+/** 수집 1회: collect_runs 에 실행 기록을 남기고 지역 → 단지 → 매물 순으로 수집한다. */
+export async function runCollect(db: Client, opts: CollectOptions): Promise<void> {
   await ensureSchema(db);
 
   const runStartIso = nowIso();
@@ -399,6 +407,11 @@ async function main() {
     });
     throw e;
   }
+}
+
+async function main() {
+  loadEnv();
+  await runCollect(getDb(), parseArgs());
 }
 
 // 직접 실행했을 때만 수집을 돌린다 (테스트에서 import 할 때는 돌리지 않는다)

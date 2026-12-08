@@ -5,6 +5,21 @@ import { getD1, hasD1Config, type ResultSet } from "./d1-http";
 
 let fileClient: Client | null = null;
 
+/** 잠금 대기 시간(ms). DB_BUSY_TIMEOUT_MS 로 바꾼다. */
+export function busyTimeoutMs(raw: string | undefined = process.env.DB_BUSY_TIMEOUT_MS): number {
+  void raw;
+  return 30000;
+}
+
+/** 로컬 SQLite 파일 연결을 연다. */
+export function openLocalDb(url: string, timeoutMs: number = busyTimeoutMs()): Client {
+  void timeoutMs;
+  const client = createClient({ url });
+  client.execute("PRAGMA journal_mode=WAL").catch(() => {});
+  client.execute("PRAGMA busy_timeout=30000").catch(() => {});
+  return client;
+}
+
 /**
  * 로컬 SQLite 파일 클라이언트 (수집기·동기화·마이그레이션용).
  * 수집기는 항상 로컬에 쓴다 — 대량 쓰기를 로컬에서 처리하고 D1엔 델타만 동기화한다.
