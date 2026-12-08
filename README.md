@@ -62,10 +62,10 @@ npm run collect:kb -- --city 광명시           # 특정 시만
 ### 테스트
 
 ```bash
-npm test    # 네이버 수집기·fin 클라이언트 (Node 내장 테스트, 네트워크·실제 DB 사용 안 함)
+npm test    # 네이버 수집기·fin 클라이언트·로컬 DB 연결 (Node 내장 테스트, 네트워크·실제 DB 사용 안 함)
 ```
 
-테스트는 `scripts/lib/__fixtures__/fin/`의 실제 응답 사본과 임시 SQLite 파일로 돈다.
+테스트는 `scripts/lib/__fixtures__/fin/`의 실제 응답 사본과 임시 SQLite 파일로 돈다. DB 잠금 테스트는 잠금을 잡는 자식 프로세스(`scripts/lib/db-lock-holder.ts`)를 띄운다.
 
 ## 무료 배포 절차
 
@@ -89,6 +89,8 @@ npm test    # 네이버 수집기·fin 클라이언트 (Node 내장 테스트, �
   - `com.house.naver-collect` → `~/.house-collect/naver-collect.sh` : 매물, 08/13/20시. 로그 `~/.house-collect/naver.log`
   - `com.house.trades-kb` → `~/.house-collect/trades-kb.sh` : 실거래 매일 21시 + KB시세 토요일. 로그 `~/.house-collect/trades-kb.log`
 - 저장소의 래퍼 원본: `scripts/local-collect-naver.sh` (나머지 래퍼는 `~/.house-collect/`에만 있고 git 미추적)
+- 수집기들이 같은 `data/house.db`에 동시에 쓸 수 있다(매물 수집이 21시를 넘기면 실거래 수집과 겹친다). 다른 수집기가 쓰기 잠금을 잡고 있으면 최대 5분(`DB_BUSY_TIMEOUT_MS`, 단위 ms) 기다린 뒤 `SQLITE_BUSY`로 실패한다.
+- 매물 수집이 실패하면 `collect_runs`에 `status='error'`와 오류를 남긴다. 그 기록조차 쓰지 못하면 행이 `running`으로 남고, 원래 오류와 기록 실패 오류가 둘 다 로그(`data/collect-<시>.log`)에 찍힌다.
 - 매물 래퍼는 시작할 때 네트워크 연결을 기다린다: `fin.land.naver.com`에 10초 간격으로 최대 300초(`NET_WAIT_SEC`) 접속을 시도하고, 끝내 안 되면 그 회차를 건너뛴다. `NET_CHECK_ONLY=1`이면 연결 확인만 한다.
 
 ```bash
@@ -120,4 +122,4 @@ tail -f ~/.house-collect/naver.log        # 진행 로그
 
 네이버 부동산 데이터는 비공식 API로 수집하며 약관 위반 소지가 있다. **개인·가족 용도로만 사용**하고, 재배포·상업적 이용은 하지 않는다.
 
-갱신일 2026-12-07 · 기준 커밋 e8e495b
+갱신일 2026-12-08 · 기준 커밋 11281c0
