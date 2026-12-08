@@ -261,3 +261,41 @@ export async function fetchFinChildRegions(cortarNo: string, deps: FinDeps = {})
     centerLon: r.coordinates?.xCoordinate as number,
   }));
 }
+
+/** 매물 상세 — 구 API(/articles/{번호}) 응답에서 분석 스크립트가 읽던 부분과 같은 모양. 금액은 만원. */
+export interface FinArticleDetail {
+  articlePrice: { allWarrantPrice: number; allRentPrice: number };
+  articleDetail: {
+    moveInPossibleYmd?: string;
+    moveInTypeName?: string;
+    detailDescription: string;
+    roomCount: number | null;
+    bathroomCount: number | null;
+  };
+}
+
+export function mapFinArticleDetail(result: unknown): FinArticleDetail {
+  void result;
+  return {
+    articlePrice: { allWarrantPrice: -1, allRentPrice: -1 },
+    articleDetail: { detailDescription: "", roomCount: null, bathroomCount: null },
+  };
+}
+
+export async function fetchFinArticleDetail(articleNo: string, deps: FinDeps = {}): Promise<FinArticleDetail> {
+  void articleNo;
+  void deps;
+  return mapFinArticleDetail({});
+}
+
+/** 단지 배정 초등학교 — 구 API(/complexes/{번호}/schools)의 schools[] 중 분석 스크립트가 읽던 값. */
+export interface FinSchool {
+  schoolName: string;
+  walkTime: number | null;
+}
+
+export async function fetchFinSchools(complexNo: string, deps: FinDeps = {}): Promise<{ schools: FinSchool[] }> {
+  void complexNo;
+  void deps;
+  return { schools: [] };
+}

@@ -1,6 +1,6 @@
 /**
  * fin.land.naver.com 클라이언트 테스트.
- * fixture는 2026-12-07에 받은 실제 응답을 줄인 것이다 (scripts/lib/__fixtures__/fin/).
+ * fixture는 2026-12-07·08에 받은 실제 응답을 줄인 것이다 (scripts/lib/__fixtures__/fin/).
  * 기대값은 같은 날 구 API(new.land)가 같은 매물·단지에 돌려준 값과 대조해 손으로 적었다.
  */
 import { test } from "node:test";
@@ -9,12 +9,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { parsePriceToManwon } from "./naver-client";
 import {
+  fetchFinArticleDetail,
   fetchFinArticlesPage,
   fetchFinChildRegions,
   fetchFinComplexDetail,
   fetchFinComplexes,
+  fetchFinSchools,
   formatManwon,
   mapFinArticle,
+  mapFinArticleDetail,
 } from "./naver-fin-client";
 
 const fixture = (name: string) =>
@@ -300,4 +303,124 @@ test("fetchFinChildRegions: 읍면동을 물었을 때 섞여 오는 리(LI)는 
   ]);
   const list = await fetchFinChildRegions("2871000000", deps);
   assert.deepEqual(list.map((r) => [r.cortarNo, r.cortarName]), [["2871025000", "강화읍"]]);
+});
+
+// ── 분석 스크립트용: 전세 목록 · 매물 상세 · 학교 ─────────────────────────
+// fixture 는 2026-12-08 실제 응답. 기대값은 같은 날 구 API 가 같은 매물·단지에 준 값이다.
+
+test("fetchFinArticlesPage: 전세(B1)는 tradeTypes 를 바꿔 묻고 보증금을 가격으로 돌려준다", async () => {
+  const { deps, calls } = fakeDeps([{ json: fixture("article-list-b1-119675.json") }]);
+  const page = await fetchFinArticlesPage("119675", undefined, deps, "B1");
+
+  assert.deepEqual(calls[0].body?.tradeTypes, ["B1"]);
+  assert.deepEqual(page.articleList[0], {
+    articleNo: "2666606247",
+    tradeTypeCode: "B1",
+    dealOrWarrantPrc: "4억 1,000",
+    area1: 59,
+    area2: 40,
+    areaName: "59",
+    floorInfo: "중/21",
+    direction: "남서향",
+    buildingName: "1208동",
+    articleFeatureDesc: "0찐매물 0 투룸 0 신혼부부환영0 전세대출 및 보증보험 0 공동죄송0",
+    sameAddrCnt: 2,
+    realtorName: "더조은 공인중개사사무소",
+    articleConfirmYmd: "20261208",
+  });
+  assert.deepEqual(
+    page.articleList.map((a) => [parsePriceToManwon(a.dealOrWarrantPrc), a.sameAddrCnt]),
+    [[41000, 2], [55000, 7]]
+  );
+});
+
+test("fetchFinArticleDetail: 세안고 매물 — 기전세금·입주 시기·방 수·상세 설명", async () => {
+  const { deps, calls } = fakeDeps([{ json: fixture("article-basic-2660894529.json") }]);
+  const d = await fetchFinArticleDetail("2660894529", deps);
+
+  assert.equal(
+    calls[0]?.url,
+    "https://fin.land.naver.com/front-api/v1/article/basicInfo?articleNumber=2660894529&realEstateType=A01&tradeType=A1"
+  );
+  assert.equal(calls[0]?.method, "GET");
+  assert.deepEqual(d.articlePrice, { allWarrantPrice: 22500, allRentPrice: 0 });
+  assert.equal(d.articleDetail.moveInPossibleYmd, undefined);
+  assert.equal(d.articleDetail.moveInTypeName, "2027년 08월 하순");
+  assert.equal(d.articleDetail.roomCount, 1);
+  assert.equal(d.articleDetail.bathroomCount, 1);
+  assert.equal(d.articleDetail.detailDescription.slice(0, 14), "1)천호역 더블 역세권(5");
+  assert.match(d.articleDetail.detailDescription, /세안고 매매\(현세입자 전세2\.25억\)/);
+});
+
+test("fetchFinArticleDetail: 즉시입주·상세 설명 없음·세입자 없음", async () => {
+  const { deps } = fakeDeps([{ json: fixture("article-basic-2666294412.json") }]);
+  const d = await fetchFinArticleDetail("2666294412", deps);
+
+  assert.deepEqual(d, {
+    articlePrice: { allWarrantPrice: 0, allRentPrice: 0 },
+    articleDetail: {
+      moveInPossibleYmd: "NOW",
+      moveInTypeName: "즉시입주",
+      detailDescription: "",
+      roomCount: 2,
+      bathroomCount: 1,
+    },
+  });
+});
+
+test("mapFinArticleDetail: 초순·중순, 날짜 지정, 기월세, 빈 응답", () => {
+  const moving = (movingInInfo: unknown) => mapFinArticleDetail({ detailInfo: { movingInInfo } }).articleDetail;
+
+  assert.equal(moving({ movingInDate: "2027-06-10", movingInType: "EARLY" }).moveInTypeName, "2027년 06월 초순");
+  assert.equal(moving({ movingInDate: "2026-12-15", movingInType: "MID" }).moveInTypeName, "2026년 12월 중순");
+  assert.equal(moving({ movingInDate: "2026-12-15", movingInType: "MID" }).moveInPossibleYmd, undefined);
+  // 날짜가 박힌 그 밖의 유형: 구 API 는 8자리 날짜 + "즉시입주" 로 줬다
+  assert.deepEqual(
+    [moving({ movingInDate: "2027-02-21", movingInType: "MV004" }).moveInPossibleYmd,
+     moving({ movingInDate: "2027-02-21", movingInType: "MV004" }).moveInTypeName],
+    ["20270221", "즉시입주"]
+  );
+
+  assert.deepEqual(
+    mapFinArticleDetail({ priceInfo: { previousDeposit: 20000000, previousMonthlyRent: 100000 } }).articlePrice,
+    { allWarrantPrice: 2000, allRentPrice: 10 }
+  );
+  assert.deepEqual(mapFinArticleDetail({}), {
+    articlePrice: { allWarrantPrice: 0, allRentPrice: 0 },
+    articleDetail: {
+      moveInPossibleYmd: undefined,
+      moveInTypeName: undefined,
+      detailDescription: "",
+      roomCount: null,
+      bathroomCount: null,
+    },
+  });
+});
+
+test("fetchFinArticleDetail: HTTP 400이 계속되면 6번 시도한 뒤 실패한다", async () => {
+  const { deps, calls } = fakeDeps([{ status: 400, json: { detailCode: "FST_ERR_VALIDATION" } }]);
+  const err = await fetchFinArticleDetail("0", deps).then(() => null, (e) => e);
+
+  assert.equal(calls.length, 6);
+  assert.match(String(err), /HTTP 400/);
+});
+
+test("fetchFinSchools: 배정 초등학교 이름과 도보 시간", async () => {
+  const { deps, calls } = fakeDeps([{ json: fixture("complex-school-8584.json") }]);
+  const s = await fetchFinSchools("8584", deps);
+
+  assert.equal(
+    calls[0]?.url,
+    "https://fin.land.naver.com/front-api/v1/education/complex/school?itemType=complex&complexNumber=8584"
+  );
+  assert.deepEqual(s, { schools: [{ schoolName: "안양서초등학교", walkTime: 6 }] });
+});
+
+test("fetchFinSchools: 배정 학교가 없으면 빈 목록, 도보 시간이 없으면 null", async () => {
+  const empty = fakeDeps([{ json: { isSuccess: true, result: [] } }]);
+  assert.deepEqual(await fetchFinSchools("1", empty.deps), { schools: [] });
+  assert.equal(empty.calls.length, 1);
+
+  const noWalk = fakeDeps([{ json: { isSuccess: true, result: [{ name: "가나초등학교" }] } }]);
+  assert.deepEqual(await fetchFinSchools("2", noWalk.deps), { schools: [{ schoolName: "가나초등학교", walkTime: null }] });
 });

@@ -1,0 +1,79 @@
+{
+ "isSuccess": true,
+ "result": {
+  "priceInfo": {
+   "price": 330000000,
+   "previousDeposit": 0,
+   "previousMonthlyRent": 0,
+   "loan": 0,
+   "loanCode": "0",
+   "loanTypeCode": "00",
+   "isLeaseHold": false
+  },
+  "detailInfo": {
+   "facilityInfo": {
+    "life": [],
+    "security": [],
+    "etc": [],
+    "aircon": [],
+    "entranceType": "20",
+    "totalParkingCount": 328,
+    "parkingCountPerHousehold": 0.96,
+    "isParkingPossible": true
+   },
+   "articleDetailInfo": {
+    "articleNumber": "2666294412",
+    "articleName": "주공(율목주공)",
+    "articleFeatureDescription": "남향 올수리 깨끗",
+    "isAddressExposed": true,
+    "isDirectTrade": false,
+    "isSafeLessorOfHug": false,
+    "cpId": "fine",
+    "exposureStartDate": "2026-12-07",
+    "buildingPrincipalUse": "공동주택",
+    "coordinates": {
+     "xCoordinate": 126.91063,
+     "yCoordinate": 37.39418
+    }
+   },
+   "movingInInfo": {
+    "movingInNegotiation": true,
+    "movingInType": "MV001"
+   },
+   "verificationInfo": {
+    "verificationType": "DOC",
+    "isAssociationArticle": false,
+    "exposureStartDate": "2026-12-07",
+    "articleConfirmDate": "2026-12-07"
+   },
+   "spaceInfo": {
+    "floorInfo": {
+     "targetFloor": "17",
+     "totalFloor": "18",
+     "groundTotalFloor": "-",
+     "undergroundTotalFloor": "-",
+     "floorType": "10",
+     "residenceType": "1"
+    },
+    "roomCount": 2,
+    "bathRoomCount": 1,
+    "direction": "SS",
+    "duplex": false,
+    "directionStandard": "거실 기준"
+   },
+   "sizeInfo": {
+    "supplySpace": 66.52,
+    "exclusiveSpace": 49.85,
+    "supplySpaceName": "66",
+    "exclusiveSpaceName": "49",
+    "pyeongArea": 20.12
+   }
+  },
+  "communalComplexInfo": {
+   "complexNumber": 8584,
+   "complexName": "주공(율목주공)",
+   "pyeongTypeNumber": 1,
+   "dongName": "104"
+  }
+ }
+}

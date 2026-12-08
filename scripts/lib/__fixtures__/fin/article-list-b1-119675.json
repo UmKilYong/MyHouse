@@ -1,0 +1,276 @@
+{
+ "isSuccess": true,
+ "detailCode": "success",
+ "message": "",
+ "result": {
+  "seed": "e7a0b287-6706-4beb-aae8-af18883f36c4",
+  "lastInfo": [
+   0,
+   580000000,
+   -219.7308321547299,
+   "2664536031"
+  ],
+  "hasNextPage": false,
+  "totalCount": 16,
+  "list": [
+   {
+    "representativeArticleInfo": {
+     "complexName": "광명아크포레자이위브",
+     "complexNumber": 119675,
+     "articleNumber": "2666606247",
+     "articleName": "광명아크포레자이위브",
+     "dongName": "1208",
+     "tradeType": "B1",
+     "realEstateType": "A01",
+     "spaceInfo": {
+      "supplySpace": 59.19,
+      "contractSpace": 86.88,
+      "exclusiveSpace": 40.16,
+      "landSpace": 59957,
+      "floorSpace": 0,
+      "supplySpaceName": "59",
+      "exclusiveSpaceName": "40.16",
+      "nameType": ""
+     },
+     "landInfo": {},
+     "buildingInfo": {
+      "buildingConjunctionDateType": "CDY01",
+      "buildingConjunctionDate": "20210416",
+      "approvalElapsedYear": 6
+     },
+     "verificationInfo": {
+      "verificationType": "OWNER",
+      "isAssociationArticle": false,
+      "exposureStartDate": "2026-12-08",
+      "articleConfirmDate": "2026-12-08"
+     },
+     "brokerInfo": {
+      "cpId": "bizmk",
+      "brokerageName": "더조은 공인중개사사무소",
+      "brokerName": "매경부동산",
+      "cpOutLinkType": "CP_NAME"
+     },
+     "articleDetail": {
+      "direction": "WS",
+      "directionStandard": "거실 기준",
+      "articleFeatureDescription": "0찐매물 0 투룸 0 신혼부부환영0 전세대출 및 보증보험 0 공동죄송0",
+      "directTrade": false,
+      "floorInfo": "중/21",
+      "floorDetailInfo": {
+       "targetFloor": "중",
+       "totalFloor": "21",
+       "groundTotalFloor": "-",
+       "undergroundTotalFloor": "-",
+       "floorType": "20",
+       "residenceType": "1"
+      },
+      "isSafeLessorOfHug": false
+     },
+     "articleMediaDto": {
+      "imageCount": 2,
+      "isVrExposed": false,
+      "photos": []
+     },
+     "articleMedia": {
+      "imageCount": 2,
+      "isVrExposed": false,
+      "photos": []
+     },
+     "address": {
+      "city": "경기도",
+      "division": "광명시",
+      "sector": "광명동",
+      "legalDivisionNumber": "4121010100",
+      "coordinates": {
+       "xCoordinate": 126.855246,
+       "yCoordinate": 37.470989
+      }
+     },
+     "priceInfo": {
+      "dealPrice": 0,
+      "warrantyPrice": 410000000,
+      "rentPrice": 0,
+      "managementFeeAmount": 130000,
+      "priceChangeStatus": 0
+     }
+    },
+    "duplicatedArticleInfo": {
+     "representativePriceInfo": {
+      "dealPrice": {
+       "minPrice": 0,
+       "maxPrice": 0
+      },
+      "warrantyPrice": {
+       "minPrice": 410000000,
+       "maxPrice": 410000000
+      },
+      "rentPrice": {
+       "minPrice": 0,
+       "maxPrice": 0
+      },
+      "premiumPrice": {
+       "minPrice": 0,
+       "maxPrice": 0
+      }
+     },
+     "realtorCount": 2,
+     "directTradeCount": 0,
+     "articleInfoList": [
+      {
+       "articleNumber": "2666606247",
+       "tradeType": "B1"
+      },
+      {
+       "articleNumber": "2666253093",
+       "tradeType": "B1"
+      }
+     ]
+    }
+   },
+   {
+    "representativeArticleInfo": {
+     "complexName": "광명아크포레자이위브",
+     "complexNumber": 119675,
+     "articleNumber": "2666751585",
+     "articleName": "광명아크포레자이위브",
+     "dongName": "1203",
+     "tradeType": "B1",
+     "realEstateType": "A01",
+     "spaceInfo": {
+      "supplySpace": 79.05,
+      "contractSpace": 120.41,
+      "exclusiveSpace": 59.99,
+      "landSpace": 59957,
+      "floorSpace": 0,
+      "supplySpaceName": "79A",
+      "exclusiveSpaceName": "59.99A",
+      "nameType": "A"
+     },
+     "landInfo": {},
+     "buildingInfo": {
+      "buildingConjunctionDateType": "CDY01",
+      "buildingConjunctionDate": "20210416",
+      "approvalElapsedYear": 6
+     },
+     "verificationInfo": {
+      "verificationType": "NDOC1",
+      "isAssociationArticle": false,
+      "exposureStartDate": "2026-12-08",
+      "articleConfirmDate": "2026-12-08"
+     },
+     "brokerInfo": {
+      "cpId": "asil",
+      "brokerageName": "명성공인중개사사무소",
+      "brokerName": "아실",
+      "cpOutLinkType": "ALL"
+     },
+     "articleDetail": {
+      "direction": "ES",
+      "directionStandard": "거실 기준",
+      "articleFeatureDescription": "뷰좋은 전세 에어컨4대 인덕션 오븐",
+      "directTrade": false,
+      "floorInfo": "중/28",
+      "floorDetailInfo": {
+       "targetFloor": "중",
+       "totalFloor": "28",
+       "groundTotalFloor": "-",
+       "undergroundTotalFloor": "-",
+       "floorType": "20",
+       "residenceType": "1"
+      },
+      "isSafeLessorOfHug": false
+     },
+     "articleMediaDto": {
+      "imageCount": 6,
+      "isVrExposed": false,
+      "photos": []
+     },
+     "articleMedia": {
+      "imageCount": 6,
+      "isVrExposed": false,
+      "photos": []
+     },
+     "address": {
+      "city": "경기도",
+      "division": "광명시",
+      "sector": "광명동",
+      "legalDivisionNumber": "4121010100",
+      "coordinates": {
+       "xCoordinate": 126.853894,
+       "yCoordinate": 37.470402
+      }
+     },
+     "priceInfo": {
+      "dealPrice": 0,
+      "warrantyPrice": 550000000,
+      "rentPrice": 0,
+      "managementFeeAmount": 180000,
+      "priceChangeStatus": -1,
+      "priceChangeHistories": [
+       {
+        "modifiedDate": "2026-12-08T13:47:10",
+        "warrantyPrice": 570000000
+       },
+       {
+        "modifiedDate": "2026-12-08T13:52:16",
+        "warrantyPrice": 550000000
+       }
+      ]
+     }
+    },
+    "duplicatedArticleInfo": {
+     "representativePriceInfo": {
+      "dealPrice": {
+       "minPrice": 0,
+       "maxPrice": 0
+      },
+      "warrantyPrice": {
+       "minPrice": 550000000,
+       "maxPrice": 570000000
+      },
+      "rentPrice": {
+       "minPrice": 0,
+       "maxPrice": 0
+      },
+      "premiumPrice": {
+       "minPrice": 0,
+       "maxPrice": 0
+      }
+     },
+     "realtorCount": 7,
+     "directTradeCount": 0,
+     "articleInfoList": [
+      {
+       "articleNumber": "2666622607",
+       "tradeType": "B1"
+      },
+      {
+       "articleNumber": "2666751585",
+       "tradeType": "B1"
+      },
+      {
+       "articleNumber": "2666606942",
+       "tradeType": "B1"
+      },
+      {
+       "articleNumber": "2666280086",
+       "tradeType": "B1"
+      },
+      {
+       "articleNumber": "2666578114",
+       "tradeType": "B1"
+      },
+      {
+       "articleNumber": "2665867593",
+       "tradeType": "B1"
+      },
+      {
+       "articleNumber": "2665402401",
+       "tradeType": "B1"
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

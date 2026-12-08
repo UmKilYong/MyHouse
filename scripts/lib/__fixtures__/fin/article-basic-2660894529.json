@@ -1,0 +1,80 @@
+{
+ "isSuccess": true,
+ "result": {
+  "priceInfo": {
+   "price": 250000000,
+   "previousDeposit": 225000000,
+   "previousMonthlyRent": 0,
+   "loan": 0,
+   "loanCode": "0",
+   "loanTypeCode": "00",
+   "isLeaseHold": false
+  },
+  "detailInfo": {
+   "facilityInfo": {
+    "life": [],
+    "security": [],
+    "etc": [],
+    "aircon": [],
+    "entranceType": "10",
+    "totalParkingCount": 72,
+    "parkingCountPerHousehold": 0.48
+   },
+   "articleDetailInfo": {
+    "articleNumber": "2660894529",
+    "articleName": "아스하임9차(도시형)",
+    "articleFeatureDescription": "천호역초역세권, 풀옵션, 세안고 매매, 주차가능, 엘리베이터 유",
+    "articleDescription": "1)천호역 더블 역세권(5호선, 8호선, 도보 1분거리), 올림픽 대로 접근성 양호, 강남 잠실 출퇴근 양호\r\n2)21년 건축, 복층형원룸(도시형생활주택), 엘리베이터 유, 풀옵션, 주차가능, \r\n3)세안고 매매(현세입자 전세2.25억), 실투자비2,500만원, 입주는 27.8월 이후 가능\r\n4)남향 및 서향 양창문으로 한강 뷰 양호하고 인근에 현대백화점, 이마트, 아울렛, 롯데시네마 등 편의시설 양호함\r\n5)천호대로변 위치, 24시간 경비실운영 등 방범 양호하고  관리실 별도 운영 \r\n6)연락처 : 서울특별시 강동구 성내동 19-7, 드림부동산(010-3326-8945, 02-471-5300)",
+    "isAddressExposed": true,
+    "isDirectTrade": false,
+    "isSafeLessorOfHug": false,
+    "cpId": "bizmk",
+    "exposureStartDate": "2026-11-10",
+    "buildingPrincipalUse": "공동주택",
+    "coordinates": {
+     "xCoordinate": 127.123629,
+     "yCoordinate": 37.540887
+    }
+   },
+   "movingInInfo": {
+    "movingInNegotiation": true,
+    "movingInDate": "2027-08-30",
+    "movingInType": "LATE"
+   },
+   "verificationInfo": {
+    "verificationType": "DOC",
+    "isAssociationArticle": false,
+    "exposureStartDate": "2026-11-10",
+    "articleConfirmDate": "2026-11-10"
+   },
+   "spaceInfo": {
+    "floorInfo": {
+     "targetFloor": "중",
+     "totalFloor": "20",
+     "groundTotalFloor": "-",
+     "undergroundTotalFloor": "-",
+     "floorType": "20",
+     "residenceType": "1"
+    },
+    "roomCount": 1,
+    "bathRoomCount": 1,
+    "direction": "WS",
+    "duplex": true,
+    "directionStandard": "안방 기준"
+   },
+   "sizeInfo": {
+    "supplySpace": 15.87,
+    "exclusiveSpace": 11.33,
+    "supplySpaceName": "15B",
+    "exclusiveSpaceName": "11B",
+    "pyeongArea": 4.8
+   }
+  },
+  "communalComplexInfo": {
+   "complexNumber": 141846,
+   "complexName": "아스하임9차(도시형)",
+   "pyeongTypeNumber": 2,
+   "dongName": "1"
+  }
+ }
+}

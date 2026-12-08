@@ -1,0 +1,19 @@
+{
+ "isSuccess": true,
+ "result": [
+  {
+   "code": "J100003072",
+   "name": "안양서초등학교",
+   "operationType": "혁신",
+   "allocationType": "01",
+   "studentsPerClassroom": 19.1,
+   "studentsPerTeacher": 12.1,
+   "distance": 430,
+   "walkingMinute": 6,
+   "coordinates": {
+    "xCoordinate": 126.91097108,
+    "yCoordinate": 37.39722455
+   }
+  }
+ ]
+}
