@@ -3,7 +3,8 @@
  *
  * 구 사이트(new.land.naver.com, naver-client.ts)와 달리 토큰·쿠키 없이 일반 브라우저 헤더만으로 응답한다.
  * 돌려주는 값은 구 클라이언트와 같은 모양(NaverArticle·NaverRegion)으로 맞춰 DB 값이 이어지게 한다.
- * 요청 형식은 2026-12-07에 사이트 스크립트와 실제 응답으로 확인했다 (docs/naver-fin-api.md).
+ * 요청 형식은 2026-12-07(수집기용)·2026-12-08(전세 목록·매물 상세·학교)에 사이트 스크립트와 실제 응답으로 확인했다
+ * (docs/naver-fin-api.md).
  */
 import type { NaverArticle, NaverComplex, NaverRegion } from "./naver-client";
 
@@ -118,7 +119,7 @@ interface FinArticleInfo {
   verificationInfo?: { articleConfirmDate?: string };
   brokerInfo?: { brokerageName?: string };
   articleDetail?: { direction?: string; articleFeatureDescription?: string; floorInfo?: string };
-  priceInfo?: { dealPrice?: number };
+  priceInfo?: { dealPrice?: number; warrantyPrice?: number };
 }
 
 interface FinArticleItem {
@@ -127,10 +128,12 @@ interface FinArticleItem {
 }
 
 const floorOrUndefined = (n: number | undefined) => (typeof n === "number" ? Math.floor(n) : undefined);
+const wonToManwon = (won: number | undefined) => Math.round((won ?? 0) / 10000);
 
 /**
  * 새 목록 응답의 한 항목 → 구 형식 매물.
  * 면적은 구 API처럼 소수점을 버린다(59.89 → 59). 태그(tagList)는 새 목록 응답에 없어 넣지 않는다.
+ * 가격은 매매(A1)면 매매가, 전세(B1)면 보증금이다.
  */
 export function mapFinArticle(item: unknown): NaverArticle {
   const { representativeArticleInfo: a, duplicatedArticleInfo: dup } = item as FinArticleItem;
@@ -138,7 +141,9 @@ export function mapFinArticle(item: unknown): NaverArticle {
   return {
     articleNo: a.articleNumber,
     tradeTypeCode: a.tradeType,
-    dealOrWarrantPrc: formatManwon(Math.round((a.priceInfo?.dealPrice ?? 0) / 10000)),
+    dealOrWarrantPrc: formatManwon(
+      wonToManwon(a.tradeType === "B1" ? a.priceInfo?.warrantyPrice : a.priceInfo?.dealPrice)
+    ),
     area1: floorOrUndefined(a.spaceInfo?.supplySpace),
     area2: floorOrUndefined(a.spaceInfo?.exclusiveSpace),
     areaName: a.spaceInfo?.supplySpaceName,
@@ -152,14 +157,18 @@ export function mapFinArticle(item: unknown): NaverArticle {
   };
 }
 
+/** 매물 목록에서 고를 수 있는 거래 유형: 매매(A1) · 전세(B1) */
+export type FinTradeType = "A1" | "B1";
+
 /**
- * 단지의 매매 매물 한 쪽(가격 오름차순, 동일 매물 묶음).
+ * 단지의 매물 한 쪽(가격 오름차순, 동일 매물 묶음). 거래 유형을 안 주면 매매다.
  * 첫 쪽은 cursor 없이 부르고, isMoreData가 참이면 돌려받은 cursor로 다음 쪽을 부른다.
  */
 export async function fetchFinArticlesPage(
   complexNo: string,
   cursor?: FinCursor,
-  deps: FinDeps = {}
+  deps: FinDeps = {},
+  tradeType: FinTradeType = "A1"
 ): Promise<{ articleList: NaverArticle[]; isMoreData: boolean; cursor: FinCursor }> {
   const result = await finRequest<{
     seed?: string;
@@ -170,7 +179,7 @@ export async function fetchFinArticlesPage(
     "/complex/article/list",
     {
       complexNumber: complexNo,
-      tradeTypes: ["A1"],
+      tradeTypes: [tradeType],
       userChannelType: "PC",
       size: ARTICLE_PAGE_SIZE,
       articleSortType: "PRICE_ASC",
@@ -274,18 +283,65 @@ export interface FinArticleDetail {
   };
 }
 
-export function mapFinArticleDetail(result: unknown): FinArticleDetail {
-  void result;
-  return {
-    articlePrice: { allWarrantPrice: -1, allRentPrice: -1 },
-    articleDetail: { detailDescription: "", roomCount: null, bathroomCount: null },
+const MOVE_IN_PERIOD_NAMES: Record<string, string> = { EARLY: "초순", MID: "중순", LATE: "하순" };
+
+interface FinBasicInfo {
+  priceInfo?: { previousDeposit?: number; previousMonthlyRent?: number };
+  detailInfo?: {
+    articleDetailInfo?: { articleDescription?: string };
+    movingInInfo?: { movingInDate?: string; movingInType?: string };
+    spaceInfo?: { roomCount?: number; bathRoomCount?: number };
   };
 }
 
+/**
+ * 새 매물 상세(basicInfo) 응답 → 구 형식.
+ * 입주 시기는 구 API가 주던 표기를 따른다 (2026-09~12 검증 결과 3.4만 건의 형식):
+ * - 초순·중순·하순: 날짜(moveInPossibleYmd) 없이 이름만 "2027년 08월 하순"
+ * - 그 밖에 날짜가 있으면: 8자리 날짜 + "즉시입주"
+ * - 날짜가 없는 즉시입주(MV001): "NOW" + "즉시입주"
+ */
+export function mapFinArticleDetail(result: unknown): FinArticleDetail {
+  const r = (result ?? {}) as FinBasicInfo;
+  const moving = r.detailInfo?.movingInInfo;
+  const [year, month] = (moving?.movingInDate ?? "").split("-");
+  const period = MOVE_IN_PERIOD_NAMES[moving?.movingInType ?? ""];
+
+  let moveInPossibleYmd: string | undefined;
+  let moveInTypeName: string | undefined;
+  if (period && month) {
+    moveInTypeName = `${year}년 ${month}월 ${period}`;
+  } else if (moving?.movingInDate) {
+    moveInPossibleYmd = moving.movingInDate.replace(/-/g, "");
+    moveInTypeName = "즉시입주";
+  } else if (moving?.movingInType === "MV001") {
+    moveInPossibleYmd = "NOW";
+    moveInTypeName = "즉시입주";
+  }
+
+  return {
+    articlePrice: {
+      allWarrantPrice: wonToManwon(r.priceInfo?.previousDeposit),
+      allRentPrice: wonToManwon(r.priceInfo?.previousMonthlyRent),
+    },
+    articleDetail: {
+      moveInPossibleYmd,
+      moveInTypeName,
+      detailDescription: r.detailInfo?.articleDetailInfo?.articleDescription ?? "",
+      roomCount: r.detailInfo?.spaceInfo?.roomCount ?? null,
+      bathroomCount: r.detailInfo?.spaceInfo?.bathRoomCount ?? null,
+    },
+  };
+}
+
+/** 아파트 매매 매물 1건의 상세: 기전세금·기월세·입주 시기·방 수·상세 설명. */
 export async function fetchFinArticleDetail(articleNo: string, deps: FinDeps = {}): Promise<FinArticleDetail> {
-  void articleNo;
-  void deps;
-  return mapFinArticleDetail({});
+  const result = await finRequest<unknown>(
+    `/article/basicInfo?articleNumber=${articleNo}&realEstateType=A01&tradeType=A1`,
+    undefined,
+    deps
+  );
+  return mapFinArticleDetail(result);
 }
 
 /** 단지 배정 초등학교 — 구 API(/complexes/{번호}/schools)의 schools[] 중 분석 스크립트가 읽던 값. */
@@ -295,7 +351,10 @@ export interface FinSchool {
 }
 
 export async function fetchFinSchools(complexNo: string, deps: FinDeps = {}): Promise<{ schools: FinSchool[] }> {
-  void complexNo;
-  void deps;
-  return { schools: [] };
+  const result = await finRequest<{ name: string; walkingMinute?: number }[]>(
+    `/education/complex/school?itemType=complex&complexNumber=${complexNo}`,
+    undefined,
+    deps
+  );
+  return { schools: result.map((s) => ({ schoolName: s.name, walkTime: s.walkingMinute ?? null })) };
 }
