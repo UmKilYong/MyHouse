@@ -401,10 +401,15 @@ export async function runCollect(db: Client, opts: CollectOptions): Promise<void
     });
     console.log(`완료: 단지 ${totalComplexes}, 활성 매물 ${totalArticles}`);
   } catch (e) {
-    await db.execute({
-      sql: `UPDATE collect_runs SET finished_at=?, status='error', detail=? WHERE id=?`,
-      args: [nowIso(), String(e), runId],
-    });
+    // 실패 기록 쓰기가 실패해도(다른 수집기가 DB 를 잡고 있을 때 등) 원래 오류를 가리지 않는다.
+    try {
+      await db.execute({
+        sql: `UPDATE collect_runs SET finished_at=?, status='error', detail=? WHERE id=?`,
+        args: [nowIso(), String(e), runId],
+      });
+    } catch (recordError) {
+      console.error(`collect_runs ${runId}번에 실패를 기록하지 못했습니다 (running 으로 남음):`, recordError);
+    }
     throw e;
   }
 }
