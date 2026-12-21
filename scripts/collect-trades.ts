@@ -6,6 +6,8 @@
  *   npm run collect:trades                 # 미수집 연도 백필 + 최근 2개년 갱신
  *   npm run collect:trades -- --from 2015  # 백필 시작 연도 지정
  *   npm run collect:trades -- --sgg 41210  # 특정 시군구만
+ *   npm run collect:trades -- --purge-foreign --dry-run  # 섞여 들어간 다른 지역 거래: 지울 건수만 보기
+ *   npm run collect:trades -- --purge-foreign            # 지우고 단지 매칭·통계 재계산 (국토부 요청 없음)
  *
  * 시군구·연 단위로 CSV를 받아 trades에 upsert.
  * 수집 후 단지↔실거래 매칭(complex_trade_map)과 complex_area_stats 실거래 컬럼 갱신.
@@ -16,6 +18,7 @@ import { ensureSchema } from "../src/db/schema";
 import { nowIso } from "./lib/dates";
 import { SIDO_BY_PREFIX, sggLabel } from "./lib/trades-csv";
 import { saveYearCsv } from "./lib/trades-collect";
+import { applyForeignPurge, planForeignPurge } from "./lib/trades-purge";
 import type { Client, InStatement } from "@libsql/client";
 
 const PAGE_URL = "https://rt.molit.go.kr/pt/xls/xls.do?mobileAt=";
@@ -214,9 +217,68 @@ async function updateTradeStats(db: Client): Promise<void> {
   });
 }
 
+/**
+ * 이미 들어간 다른 지역 거래 정리 (--purge-foreign). 국토부에는 요청하지 않는다.
+ * --dry-run 이면 지울 건수만 보여 주고 DB 에 아무것도 쓰지 않는다.
+ */
+async function runPurge(db: Client, args: string[]): Promise<void> {
+  const dryRun = args.includes("--dry-run");
+  const beforeIdx = args.indexOf("--native-before");
+  const nativeBefore = beforeIdx >= 0 ? args[beforeIdx + 1] : undefined;
+  if (beforeIdx >= 0 && !/^\d{4}-\d{2}-\d{2}$/.test(nativeBefore ?? "")) {
+    throw new Error(`--native-before 는 YYYY-MM-DD 형식이어야 합니다: ${nativeBefore}`);
+  }
+  const plan = await planForeignPurge(db, nativeBefore ? { nativeBefore } : {});
+
+  let total = 0;
+  for (const t of plan.targets) {
+    total += t.ids.length;
+    console.log(
+      `${t.sgg}: 낯선 동 ${t.foreignUmds}개 ${t.foreignRows}건 + 낀 행 ${t.sandwichedRows}건 (계약일 ${t.minDate}~${t.maxDate})`
+    );
+  }
+  for (const k of plan.kept) {
+    console.log(`남김 — ${k.sgg} ${k.umdName} ${k.rows}건 (낯선 동이 기준 미만: 경계 단지로 봄)`);
+  }
+  console.log(`지울 행 ${total}건 (시군구 ${plan.targets.length}곳)`);
+  if (dryRun) {
+    console.log("dry-run — 아무것도 지우지 않았습니다. 지우려면 --dry-run 을 빼고 다시 실행하세요.");
+    return;
+  }
+
+  await ensureSchema(db);
+  const runRs = await db.execute({
+    sql: `INSERT INTO collect_runs (kind, started_at, status) VALUES ('trades', ?, 'running') RETURNING id`,
+    args: [nowIso()],
+  });
+  const runId = Number(runRs.rows[0].id);
+  try {
+    const { deleted, fetchLogReset } = await applyForeignPurge(db, plan);
+    const matched = await rebuildTradeMap(db);
+    await updateTradeStats(db);
+    console.log(
+      `삭제 ${deleted}건, 수집 기록 ${fetchLogReset}건 초기화(다음 수집 때 다시 받음), 단지 매칭 ${matched}개, 실거래 통계 갱신 완료`
+    );
+    await db.execute({
+      sql: `UPDATE collect_runs SET finished_at=?, status='success', detail=? WHERE id=?`,
+      args: [
+        nowIso(),
+        JSON.stringify({ purgeForeign: true, deleted, fetchLogReset, sggs: plan.targets.map((t) => t.sgg), matched }),
+        runId,
+      ],
+    });
+  } catch (e) {
+    await db.execute({
+      sql: `UPDATE collect_runs SET finished_at=?, status='error', detail=? WHERE id=?`,
+      args: [nowIso(), String(e), runId],
+    });
+    throw e;
+  }
+}
+
 /** 실거래 수집 1회. args 는 명령줄 인자(process.argv.slice(2)) 그대로. */
 export async function runTrades(db: Client, args: string[]): Promise<void> {
-  if (args.includes("--purge-foreign")) return;
+  if (args.includes("--purge-foreign")) return runPurge(db, args);
   const fromIdx = args.indexOf("--from");
   const backfillFromYear = Number(
     fromIdx >= 0
