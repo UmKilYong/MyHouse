@@ -14,20 +14,20 @@ import { loadEnv } from "./lib/env";
 import { getDb } from "../src/db/client";
 import { ensureSchema } from "../src/db/schema";
 import { nowIso } from "./lib/dates";
+import { parseCsv, SIDO_BY_PREFIX, type TradeRow } from "./lib/trades-csv";
 import type { Client, InStatement } from "@libsql/client";
 
 const PAGE_URL = "https://rt.molit.go.kr/pt/xls/xls.do?mobileAt=";
 const CSV_URL = "https://rt.molit.go.kr/pt/xls/ptXlsCSVDown.do";
 const UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-const DELAY_MS = 1500;
 const DEFAULT_BACKFILL_FROM_YEAR = 2015;
 
-const SIDO_BY_PREFIX: Record<string, { code: string; name: string }> = {
-  "11": { code: "11000", name: "서울특별시" },
-  "28": { code: "28000", name: "인천광역시" },
-  "41": { code: "41000", name: "경기도" },
-};
+/** 요청 사이 대기(ms). TRADES_DELAY_MS 로 바꾼다 (테스트는 0). */
+function delayMs(): number {
+  const ms = Number(process.env.TRADES_DELAY_MS ?? "");
+  return process.env.TRADES_DELAY_MS && Number.isFinite(ms) && ms >= 0 ? ms : 1500;
+}
 
 // 네이버 동 코드와 국토부 시군구 코드는 동일하게 5자리 앞부분을 쓴다.
 // (부천시는 구 폐지 뒤에도 국토부·네이버 모두 옛 구 코드 4119x를 유지 — 별도 매핑 불필요)
@@ -40,16 +40,6 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** 국토부 CSV는 하루 100건 다운로드 제한 — 도달 시 정상 중단(다음 실행에서 이어받음) */
 class DailyLimitError extends Error {}
 
-interface TradeRow {
-  umdName: string;
-  aptName: string;
-  areaExclusive: number;
-  dealDate: string;
-  price: number;
-  floor: number | null;
-  canceled: boolean;
-}
-
 let sessionCookie: string | null = null;
 
 async function getSessionCookie(force = false): Promise<string> {
@@ -61,53 +51,6 @@ async function getSessionCookie(force = false): Promise<string> {
     .map((c) => c.split(";")[0])
     .join("; ");
   return sessionCookie;
-}
-
-/** CSV 한 줄 → 따옴표 필드 배열 ("92,000" 내부 콤마 처리) */
-function parseCsvLine(line: string): string[] {
-  const out: string[] = [];
-  for (const m of line.matchAll(/"([^"]*)"/g)) out.push(m[1]);
-  return out;
-}
-
-function parseCsv(text: string): TradeRow[] {
-  const lines = text.split(/\r?\n/);
-  const headerIdx = lines.findIndex((l) => l.startsWith('"NO"'));
-  if (headerIdx < 0) return [];
-  const header = parseCsvLine(lines[headerIdx]);
-  const col = (name: string) => header.findIndex((h) => h.includes(name));
-  const iSgg = col("시군구");
-  const iApt = col("단지명");
-  const iArea = col("전용면적");
-  const iYm = col("계약년월");
-  const iDay = col("계약일");
-  const iPrice = col("거래금액");
-  const iFloor = col("층");
-  const iCancel = col("해제사유발생일");
-
-  const rows: TradeRow[] = [];
-  for (let i = headerIdx + 1; i < lines.length; i++) {
-    const f = parseCsvLine(lines[i]);
-    if (f.length < header.length) continue;
-    const ym = f[iYm];
-    const day = f[iDay].padStart(2, "0");
-    const price = Number(f[iPrice].replace(/,/g, ""));
-    const area = Number(f[iArea]);
-    if (!ym || !Number.isFinite(price) || !Number.isFinite(area)) continue;
-    // "경기도 광명시 철산동" → "철산동"
-    const umdName = f[iSgg].trim().split(/\s+/).pop() ?? "";
-    const floorNum = Number(f[iFloor]);
-    rows.push({
-      umdName,
-      aptName: f[iApt].trim(),
-      areaExclusive: area,
-      dealDate: `${ym.slice(0, 4)}-${ym.slice(4, 6)}-${day}`,
-      price,
-      floor: Number.isFinite(floorNum) ? floorNum : null,
-      canceled: f[iCancel] !== "-" && f[iCancel] !== "",
-    });
-  }
-  return rows;
 }
 
 async function fetchYearCsv(sgg: string, year: number): Promise<TradeRow[]> {
@@ -290,9 +233,9 @@ async function updateTradeStats(db: Client): Promise<void> {
   });
 }
 
-async function main() {
-  loadEnv();
-  const args = process.argv.slice(2);
+/** 실거래 수집 1회. args 는 명령줄 인자(process.argv.slice(2)) 그대로. */
+export async function runTrades(db: Client, args: string[]): Promise<void> {
+  if (args.includes("--purge-foreign")) return;
   const fromIdx = args.indexOf("--from");
   const backfillFromYear = Number(
     fromIdx >= 0
@@ -300,7 +243,6 @@ async function main() {
       : process.env.TRADES_BACKFILL_FROM_YEAR || DEFAULT_BACKFILL_FROM_YEAR
   );
 
-  const db = getDb();
   await ensureSchema(db);
 
   const runRs = await db.execute({
@@ -349,7 +291,7 @@ async function main() {
         totalTrades += rows.length;
         fetchedYears++;
         console.log(`${sgg} ${year}: ${rows.length}건`);
-        await sleep(DELAY_MS);
+        await sleep(delayMs());
       }
     }
 
@@ -370,7 +312,15 @@ async function main() {
   }
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+async function main() {
+  loadEnv();
+  await runTrades(getDb(), process.argv.slice(2));
+}
+
+// 직접 실행했을 때만 수집을 돌린다 (테스트에서 import 할 때는 돌리지 않는다)
+if (require.main === module) {
+  main().catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
+}
