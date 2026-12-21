@@ -3,7 +3,7 @@
  */
 import type { Client, InStatement } from "@libsql/client";
 import { nowIso } from "./dates";
-import { parseCsv, type TradeRow } from "./trades-csv";
+import { parseCsv, splitForeign, type TradeRow } from "./trades-csv";
 
 export interface SaveYearResult {
   /** 저장한 행 수 (요청한 시군구·연도의 행) */
@@ -46,7 +46,11 @@ export async function saveYearCsv(
   db: Client,
   req: { sgg: string; label: string; year: number; text: string }
 ): Promise<SaveYearResult> {
-  const rows = parseCsv(req.text);
-  await insertTrades(db, req.sgg, rows, req.year);
-  return { saved: rows.length, foreign: 0, logged: true };
+  const { kept, foreign } = splitForeign(parseCsv(req.text), req.label, req.year);
+  if (kept.length === 0 && foreign.length > 0) {
+    return { saved: 0, foreign: foreign.length, logged: false };
+  }
+  const logged = foreign.length === 0;
+  await insertTrades(db, req.sgg, kept, logged ? req.year : null);
+  return { saved: kept.length, foreign: foreign.length, logged };
 }

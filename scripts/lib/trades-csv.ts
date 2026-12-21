@@ -72,16 +72,20 @@ export function parseCsv(text: string): TradeRow[] {
 
 /** 시군구 코드와 regions.division → CSV "시군구" 열의 앞부분. 예: ("41210", "광명시") → "경기도 광명시" */
 export function sggLabel(sggCode: string, division: string): string {
-  void sggCode;
-  void division;
-  return "";
+  const sido = SIDO_BY_PREFIX[sggCode.slice(0, 2)];
+  if (!sido) throw new Error(`지원하지 않는 시도 코드: ${sggCode}`);
+  return `${sido.name} ${division.trim()}`;
 }
+
+const words = (s: string) => s.trim().split(/\s+/).filter(Boolean);
 
 /** CSV "시군구" 열이 요청한 시군구(label) 아래의 동인지 — 낱말 단위로 앞부분을 비교한다. */
 export function belongsToSgg(sggText: string, label: string): boolean {
-  void sggText;
-  void label;
-  return true;
+  const want = words(label);
+  const got = words(sggText);
+  // 시군구 이름 뒤에 동(또는 읍·면과 리) 이름이 하나 이상 있어야 한다
+  if (want.length === 0 || got.length <= want.length) return false;
+  return want.every((w, i) => got[i] === w);
 }
 
 /** 요청한 시군구·연도의 행(kept)과 그 밖의 행(foreign)으로 나눈다. */
@@ -90,7 +94,12 @@ export function splitForeign(
   label: string,
   year: number
 ): { kept: TradeRow[]; foreign: TradeRow[] } {
-  void label;
-  void year;
-  return { kept: rows, foreign: [] };
+  const kept: TradeRow[] = [];
+  const foreign: TradeRow[] = [];
+  const yearPrefix = `${year}-`;
+  for (const r of rows) {
+    const ok = belongsToSgg(r.sggText, label) && r.dealDate.startsWith(yearPrefix);
+    (ok ? kept : foreign).push(r);
+  }
+  return { kept, foreign };
 }
