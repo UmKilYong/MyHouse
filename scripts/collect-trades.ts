@@ -6,6 +6,8 @@
  *   npm run collect:trades                 # 미수집 연도 백필 + 최근 2개년 갱신
  *   npm run collect:trades -- --from 2015  # 백필 시작 연도 지정
  *   npm run collect:trades -- --sgg 41210  # 특정 시군구만
+ *   npm run collect:trades -- --purge-foreign --dry-run  # 섞여 들어간 다른 지역 거래: 지울 건수만 보기
+ *   npm run collect:trades -- --purge-foreign            # 지우고 단지 매칭·통계 재계산 (국토부 요청 없음)
  *
  * 시군구·연 단위로 CSV를 받아 trades에 upsert.
  * 수집 후 단지↔실거래 매칭(complex_trade_map)과 complex_area_stats 실거래 컬럼 갱신.
@@ -14,20 +16,22 @@ import { loadEnv } from "./lib/env";
 import { getDb } from "../src/db/client";
 import { ensureSchema } from "../src/db/schema";
 import { nowIso } from "./lib/dates";
+import { SIDO_BY_PREFIX, sggLabel } from "./lib/trades-csv";
+import { saveYearCsv } from "./lib/trades-collect";
+import { applyForeignPurge, planForeignPurge } from "./lib/trades-purge";
 import type { Client, InStatement } from "@libsql/client";
 
 const PAGE_URL = "https://rt.molit.go.kr/pt/xls/xls.do?mobileAt=";
 const CSV_URL = "https://rt.molit.go.kr/pt/xls/ptXlsCSVDown.do";
 const UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-const DELAY_MS = 1500;
 const DEFAULT_BACKFILL_FROM_YEAR = 2015;
 
-const SIDO_BY_PREFIX: Record<string, { code: string; name: string }> = {
-  "11": { code: "11000", name: "서울특별시" },
-  "28": { code: "28000", name: "인천광역시" },
-  "41": { code: "41000", name: "경기도" },
-};
+/** 요청 사이 대기(ms). TRADES_DELAY_MS 로 바꾼다 (테스트는 0). */
+function delayMs(): number {
+  const ms = Number(process.env.TRADES_DELAY_MS ?? "");
+  return process.env.TRADES_DELAY_MS && Number.isFinite(ms) && ms >= 0 ? ms : 1500;
+}
 
 // 네이버 동 코드와 국토부 시군구 코드는 동일하게 5자리 앞부분을 쓴다.
 // (부천시는 구 폐지 뒤에도 국토부·네이버 모두 옛 구 코드 4119x를 유지 — 별도 매핑 불필요)
@@ -39,16 +43,6 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** 국토부 CSV는 하루 100건 다운로드 제한 — 도달 시 정상 중단(다음 실행에서 이어받음) */
 class DailyLimitError extends Error {}
-
-interface TradeRow {
-  umdName: string;
-  aptName: string;
-  areaExclusive: number;
-  dealDate: string;
-  price: number;
-  floor: number | null;
-  canceled: boolean;
-}
 
 let sessionCookie: string | null = null;
 
@@ -63,54 +57,8 @@ async function getSessionCookie(force = false): Promise<string> {
   return sessionCookie;
 }
 
-/** CSV 한 줄 → 따옴표 필드 배열 ("92,000" 내부 콤마 처리) */
-function parseCsvLine(line: string): string[] {
-  const out: string[] = [];
-  for (const m of line.matchAll(/"([^"]*)"/g)) out.push(m[1]);
-  return out;
-}
-
-function parseCsv(text: string): TradeRow[] {
-  const lines = text.split(/\r?\n/);
-  const headerIdx = lines.findIndex((l) => l.startsWith('"NO"'));
-  if (headerIdx < 0) return [];
-  const header = parseCsvLine(lines[headerIdx]);
-  const col = (name: string) => header.findIndex((h) => h.includes(name));
-  const iSgg = col("시군구");
-  const iApt = col("단지명");
-  const iArea = col("전용면적");
-  const iYm = col("계약년월");
-  const iDay = col("계약일");
-  const iPrice = col("거래금액");
-  const iFloor = col("층");
-  const iCancel = col("해제사유발생일");
-
-  const rows: TradeRow[] = [];
-  for (let i = headerIdx + 1; i < lines.length; i++) {
-    const f = parseCsvLine(lines[i]);
-    if (f.length < header.length) continue;
-    const ym = f[iYm];
-    const day = f[iDay].padStart(2, "0");
-    const price = Number(f[iPrice].replace(/,/g, ""));
-    const area = Number(f[iArea]);
-    if (!ym || !Number.isFinite(price) || !Number.isFinite(area)) continue;
-    // "경기도 광명시 철산동" → "철산동"
-    const umdName = f[iSgg].trim().split(/\s+/).pop() ?? "";
-    const floorNum = Number(f[iFloor]);
-    rows.push({
-      umdName,
-      aptName: f[iApt].trim(),
-      areaExclusive: area,
-      dealDate: `${ym.slice(0, 4)}-${ym.slice(4, 6)}-${day}`,
-      price,
-      floor: Number.isFinite(floorNum) ? floorNum : null,
-      canceled: f[iCancel] !== "-" && f[iCancel] !== "",
-    });
-  }
-  return rows;
-}
-
-async function fetchYearCsv(sgg: string, year: number): Promise<TradeRow[]> {
+/** 시군구·연도 CSV 본문(EUC-KR 해독 후)을 받는다. 행 검증·저장은 saveYearCsv 가 한다. */
+async function fetchYearCsv(sgg: string, year: number): Promise<string> {
   const sido = SIDO_BY_PREFIX[sgg.slice(0, 2)];
   if (!sido) throw new Error(`지원하지 않는 시도 코드: ${sgg}`);
   const form = new URLSearchParams({
@@ -166,7 +114,7 @@ async function fetchYearCsv(sgg: string, year: number): Promise<TradeRow[]> {
         }
         throw new Error(text.slice(0, 200));
       }
-      return parseCsv(text);
+      return text;
     } catch (e) {
       if (e instanceof DailyLimitError) throw e; // 재시도하지 않음
       lastError = e;
@@ -174,27 +122,6 @@ async function fetchYearCsv(sgg: string, year: number): Promise<TradeRow[]> {
     }
   }
   throw lastError;
-}
-
-async function saveYear(db: Client, sgg: string, year: number, rows: TradeRow[]): Promise<void> {
-  const stmts: InStatement[] = rows.map((t) => ({
-    sql: `INSERT INTO trades (sgg_code, umd_name, apt_name, area_exclusive, deal_date, price, floor, canceled)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT(sgg_code, umd_name, apt_name, area_exclusive, deal_date, price, floor)
-          DO UPDATE SET canceled=excluded.canceled`,
-    args: [sgg, t.umdName, t.aptName, t.areaExclusive, t.dealDate, t.price, t.floor, t.canceled ? 1 : 0],
-  }));
-  stmts.push({
-    sql: `INSERT INTO trade_fetch_log (sgg_code, deal_ym, fetched_at, trade_count)
-          VALUES (?, ?, ?, ?)
-          ON CONFLICT(sgg_code, deal_ym) DO UPDATE SET
-            fetched_at=excluded.fetched_at, trade_count=excluded.trade_count`,
-    args: [sgg, `Y${year}`, nowIso(), rows.length],
-  });
-  // 대량 insert를 500개 단위로 나눠 실행 (Turso HTTP 요청 크기 제한 대비)
-  for (let i = 0; i < stmts.length; i += 500) {
-    await db.batch(stmts.slice(i, i + 500), "write");
-  }
 }
 
 /** 아파트명 정규화: 공백/괄호/특수문자 제거 + 표기 차이 통일 후 비교 */
@@ -290,9 +217,68 @@ async function updateTradeStats(db: Client): Promise<void> {
   });
 }
 
-async function main() {
-  loadEnv();
-  const args = process.argv.slice(2);
+/**
+ * 이미 들어간 다른 지역 거래 정리 (--purge-foreign). 국토부에는 요청하지 않는다.
+ * --dry-run 이면 지울 건수만 보여 주고 DB 에 아무것도 쓰지 않는다.
+ */
+async function runPurge(db: Client, args: string[]): Promise<void> {
+  const dryRun = args.includes("--dry-run");
+  const beforeIdx = args.indexOf("--native-before");
+  const nativeBefore = beforeIdx >= 0 ? args[beforeIdx + 1] : undefined;
+  if (beforeIdx >= 0 && !/^\d{4}-\d{2}-\d{2}$/.test(nativeBefore ?? "")) {
+    throw new Error(`--native-before 는 YYYY-MM-DD 형식이어야 합니다: ${nativeBefore}`);
+  }
+  const plan = await planForeignPurge(db, nativeBefore ? { nativeBefore } : {});
+
+  let total = 0;
+  for (const t of plan.targets) {
+    total += t.ids.length;
+    console.log(
+      `${t.sgg}: 낯선 동 ${t.foreignUmds}개 ${t.foreignRows}건 + 낀 행 ${t.sandwichedRows}건 (계약일 ${t.minDate}~${t.maxDate})`
+    );
+  }
+  for (const k of plan.kept) {
+    console.log(`남김 — ${k.sgg} ${k.umdName} ${k.rows}건 (낯선 동이 기준 미만: 경계 단지로 봄)`);
+  }
+  console.log(`지울 행 ${total}건 (시군구 ${plan.targets.length}곳)`);
+  if (dryRun) {
+    console.log("dry-run — 아무것도 지우지 않았습니다. 지우려면 --dry-run 을 빼고 다시 실행하세요.");
+    return;
+  }
+
+  await ensureSchema(db);
+  const runRs = await db.execute({
+    sql: `INSERT INTO collect_runs (kind, started_at, status) VALUES ('trades', ?, 'running') RETURNING id`,
+    args: [nowIso()],
+  });
+  const runId = Number(runRs.rows[0].id);
+  try {
+    const { deleted, fetchLogReset } = await applyForeignPurge(db, plan);
+    const matched = await rebuildTradeMap(db);
+    await updateTradeStats(db);
+    console.log(
+      `삭제 ${deleted}건, 수집 기록 ${fetchLogReset}건 초기화(다음 수집 때 다시 받음), 단지 매칭 ${matched}개, 실거래 통계 갱신 완료`
+    );
+    await db.execute({
+      sql: `UPDATE collect_runs SET finished_at=?, status='success', detail=? WHERE id=?`,
+      args: [
+        nowIso(),
+        JSON.stringify({ purgeForeign: true, deleted, fetchLogReset, sggs: plan.targets.map((t) => t.sgg), matched }),
+        runId,
+      ],
+    });
+  } catch (e) {
+    await db.execute({
+      sql: `UPDATE collect_runs SET finished_at=?, status='error', detail=? WHERE id=?`,
+      args: [nowIso(), String(e), runId],
+    });
+    throw e;
+  }
+}
+
+/** 실거래 수집 1회. args 는 명령줄 인자(process.argv.slice(2)) 그대로. */
+export async function runTrades(db: Client, args: string[]): Promise<void> {
+  if (args.includes("--purge-foreign")) return runPurge(db, args);
   const fromIdx = args.indexOf("--from");
   const backfillFromYear = Number(
     fromIdx >= 0
@@ -300,7 +286,6 @@ async function main() {
       : process.env.TRADES_BACKFILL_FROM_YEAR || DEFAULT_BACKFILL_FROM_YEAR
   );
 
-  const db = getDb();
   await ensureSchema(db);
 
   const runRs = await db.execute({
@@ -311,10 +296,16 @@ async function main() {
 
   try {
     const sggRs = await db.execute(
-      `SELECT DISTINCT SUBSTR(cortar_no, 1, 5) AS sgg FROM regions WHERE active=1 ORDER BY sgg`
+      `SELECT SUBSTR(cortar_no, 1, 5) AS sgg, MIN(division) AS division
+       FROM regions WHERE active=1 GROUP BY sgg ORDER BY sgg`
     );
-    // 국토부 코드로 정규화 후 중복 제거 (부천 4119x → 41190)
-    let sggCodes = [...new Set(sggRs.rows.map((r) => mergeSgg(String(r.sgg))))];
+    // 받은 행이 요청한 시군구의 것인지 확인할 이름 — 예: 41210 → "경기도 광명시"
+    const labels = new Map<string, string>();
+    for (const r of sggRs.rows) {
+      const sgg = mergeSgg(String(r.sgg));
+      if (!labels.has(sgg)) labels.set(sgg, sggLabel(sgg, String(r.division)));
+    }
+    let sggCodes = [...labels.keys()];
     const sggIdx = args.indexOf("--sgg");
     if (sggIdx >= 0) sggCodes = sggCodes.filter((s) => s === args[sggIdx + 1]);
     if (sggCodes.length === 0) {
@@ -327,14 +318,16 @@ async function main() {
 
     let totalTrades = 0;
     let fetchedYears = 0;
+    let foreignRows = 0;
+    const mixedYears: string[] = []; // 다른 지역·다른 연도 행이 섞여 온 "시군구 연도"
     let limitHit = false;
     outer: for (const sgg of sggCodes) {
       for (let year = backfillFromYear; year <= currentYear; year++) {
         // 최근 2개년은 항상 재수집 (지연 신고·해제 반영), 과거는 1회만
         if (year < currentYear - 1 && fetched.has(`${sgg}|Y${year}`)) continue;
-        let rows;
+        let text;
         try {
-          rows = await fetchYearCsv(sgg, year);
+          text = await fetchYearCsv(sgg, year);
         } catch (e) {
           if (e instanceof DailyLimitError) {
             console.log(
@@ -345,11 +338,19 @@ async function main() {
           }
           throw e;
         }
-        await saveYear(db, sgg, year, rows);
-        totalTrades += rows.length;
+        const saved = await saveYearCsv(db, { sgg, label: labels.get(sgg)!, year, text });
+        totalTrades += saved.saved;
         fetchedYears++;
-        console.log(`${sgg} ${year}: ${rows.length}건`);
-        await sleep(DELAY_MS);
+        if (saved.foreign > 0) {
+          foreignRows += saved.foreign;
+          mixedYears.push(`${sgg} ${year}`);
+          console.log(
+            `${sgg} ${year}: ${saved.saved}건 저장, 다른 지역·다른 연도 ${saved.foreign}건 버림 — 수집 완료로 기록하지 않음`
+          );
+        } else {
+          console.log(`${sgg} ${year}: ${saved.saved}건`);
+        }
+        await sleep(delayMs());
       }
     }
 
@@ -359,7 +360,7 @@ async function main() {
 
     await db.execute({
       sql: `UPDATE collect_runs SET finished_at=?, status='success', detail=? WHERE id=?`,
-      args: [nowIso(), JSON.stringify({ sggCount: sggCodes.length, fetchedYears, totalTrades, matched, limitHit }), runId],
+      args: [nowIso(), JSON.stringify({ sggCount: sggCodes.length, fetchedYears, totalTrades, matched, limitHit, foreignRows, mixedYears }), runId],
     });
   } catch (e) {
     await db.execute({
@@ -370,7 +371,15 @@ async function main() {
   }
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+async function main() {
+  loadEnv();
+  await runTrades(getDb(), process.argv.slice(2));
+}
+
+// 직접 실행했을 때만 수집을 돌린다 (테스트에서 import 할 때는 돌리지 않는다)
+if (require.main === module) {
+  main().catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
+}
