@@ -20,7 +20,7 @@
   - D1 무료 제약(쓰기 10만/일, 파라미터 100개, 500MB)을 피하려고 D1엔 **웹앱이 읽는 읽기모델 부분집합만**(활성 매물·집계·KB·최근 실거래·최근 스냅샷) 올리고, 바뀐 행만 값-인라인 SQL로 푸시한다.
 - **수집** (전부 **로컬 Mac의 launchd**로 실행 → 로컬 SQLite 기록 → D1 동기화. 한국 서비스가 GitHub Actions 데이터센터 IP를 차단·타임아웃시키므로 가정용 IP에서 수집한다):
   - 네이버 매물 호가: KST 08/13/20시 하루 3회 (`com.house.naver-collect`). 새 사이트 `fin.land.naver.com`의 비공식 API를 쓴다 — 요청 형식·필드 대응은 [docs/naver-fin-api.md](docs/naver-fin-api.md)
-  - 국토부 실거래(CSV, 키 불필요) + **D1 동기화**: 매일 21시 (`com.house.trades-kb`). 일일 100건 제한은 며칠에 걸쳐 이어받음
+  - 국토부 실거래(CSV, 키 불필요) + **D1 동기화**: 매일 21시 (`com.house.trades-kb`). 일일 100건 제한은 며칠에 걸쳐 이어받음. 응답에 다른 지역 거래가 섞여 올 때가 있어 요청한 시군구·연도의 행만 저장한다 — [실거래 검증과 정리](#실거래-검증과-정리)
   - KB시세(보금자리론 판정용): 토요일 21시 (`com.house.trades-kb`가 요일 판별)
   - GitHub Actions(`.github/workflows/collect.yml`)는 **수동 실행(workflow_dispatch)만** — 평소엔 돌지 않아 실패 알람이 없다.
 - **지도**: 네이버 Maps JavaScript API v3 (NCP)
@@ -55,6 +55,8 @@ npm run collect:naver -- --city 서울특별시   # 특정 시만
 npm run collect:naver -- --refresh-regions   # 동 목록 재발견 (행정구역 개편 시)
 npm run collect:trades -- --from 2015        # 실거래 백필 시작 연도 지정
 npm run collect:trades -- --sgg 41210        # 특정 시군구만
+npm run collect:trades -- --purge-foreign --dry-run   # 섞여 들어간 다른 지역 거래: 지울 건수만 보기
+npm run collect:trades -- --purge-foreign             # 지우고 단지 매칭·실거래 통계 재계산
 npm run collect:kb                           # KB시세 (보금자리론 판정용)
 npm run collect:kb -- --city 광명시           # 특정 시만
 ```
@@ -62,10 +64,27 @@ npm run collect:kb -- --city 광명시           # 특정 시만
 ### 테스트
 
 ```bash
-npm test    # 네이버 수집기·fin 클라이언트·로컬 DB 연결 (Node 내장 테스트, 네트워크·실제 DB 사용 안 함)
+npm test    # 네이버 수집기·fin 클라이언트·실거래 수집기·로컬 DB 연결 (Node 내장 테스트, 네트워크·실제 DB 사용 안 함)
 ```
 
-테스트는 `scripts/lib/__fixtures__/fin/`의 실제 응답 사본과 임시 SQLite 파일로 돈다. DB 잠금 테스트는 잠금을 잡는 자식 프로세스(`scripts/lib/db-lock-holder.ts`)를 띄운다.
+테스트는 `scripts/lib/__fixtures__/fin/`(네이버)·`scripts/lib/__fixtures__/trades/`(국토부 CSV)의 실제 응답 사본과 임시 SQLite 파일로 돈다. DB 잠금 테스트는 잠금을 잡는 자식 프로세스(`scripts/lib/db-lock-holder.ts`)를 띄운다.
+
+- 국토부 CSV 사본: `gwangmyeong-2026.csv`는 41210(광명시) 2026년 응답 앞부분을 UTF-8로 바꾼 것이고, `*.euckr.csv`는 같은 내용을 응답 그대로의 EUC-KR로 나눠 둔 것이다(머리말·광명 3건·섞여 온 다른 지역 2건). 다른 지역 2건은 실제 행 형식에 맞춰 만든 것이다.
+- 실거래 수집기 테스트는 요청 사이 대기를 `TRADES_DELAY_MS=0`으로 줄여 돈다.
+
+### 실거래 검증과 정리
+
+국토부 서버(`rt.molit.go.kr`)는 요청한 시군구·연도의 거래 뒤에 다른 조회 결과(다른 시도, 다른 기간)를 붙여 돌려줄 때가 있다. 수집기는 행마다 확인하고 저장한다.
+
+- **검증**: CSV "시군구" 열(`경기도 광명시 철산동`)이 요청한 시군구 이름(`regions`의 시·구 이름으로 만든 `경기도 광명시`)으로 시작하고, 계약일이 요청한 연도 안에 있는 행만 저장한다. 이름은 낱말 단위로 비교한다(`중구`와 `중랑구`, `양주시`와 `남양주시`를 구분).
+- **섞인 응답**: 맞는 행은 저장하고 나머지는 버린다. 그 시군구·연도는 `trade_fetch_log`에 수집 완료로 기록하지 않아 다음 실행 때 다시 받는다. 맞는 행이 하나도 없으면 아무것도 저장하지 않는다. 버린 건수는 로그와 `collect_runs.detail`의 `foreignRows`·`mixedYears`에 남는다.
+- **이미 들어간 행 정리** (`--purge-foreign`, 국토부 요청 없음): 저장된 행에는 "시군구" 원문이 없어 동 이름과 id(들어온 순서)로 고른다.
+  - 낯선 동 = 그 시군구의 `regions`에도 없고 2025-01-01 이전 거래에도 없는 동 이름. 기준일은 `--native-before YYYY-MM-DD`로 바꾼다. 기준일 이전 거래는 지우지 않는다.
+  - 낯선 동이 10개 이상인 시군구만 지운다. 그보다 적으면 경계에 걸친 단지로 보고 남기며 목록만 보여 준다.
+  - 낯선 동 행 두 개 사이(id 간격 200 이내)에 들어온 행도 지운다 — 동 이름이 우연히 같은 다른 지역 거래다.
+  - 지운 시군구·연도는 `trade_fetch_log`에서 빼서 다음 수집 때 다시 받는다. 그 뒤 `complex_trade_map`과 `complex_area_stats`의 실거래 컬럼을 다시 만든다.
+  - 지운 행은 다음 `sync:d1`에서 D1에서도 지워진다. D1 쓰기 예산(하루 9만 행)을 넘는 분량은 며칠에 나뉘어 지워진다.
+- 미확인 — 국토부 일일 제한으로 확인하지 못함: 구가 없던 시기(2016~2023년) 부천시 거래의 "시군구" 표기, 다른 구 동 이름으로 저장된 경계 단지 거래(성동구 신당동 등)의 "시군구" 표기. 표기가 요청한 시군구 이름과 다르면 그 행은 버려진다.
 
 ## 무료 배포 절차
 
@@ -122,4 +141,4 @@ tail -f ~/.house-collect/naver.log        # 진행 로그
 
 네이버 부동산 데이터는 비공식 API로 수집하며 약관 위반 소지가 있다. **개인·가족 용도로만 사용**하고, 재배포·상업적 이용은 하지 않는다.
 
-갱신일 2026-12-08 · 기준 커밋 11281c0
+갱신일 2026-12-21 · 기준 커밋 eb5fc2c
