@@ -248,3 +248,190 @@ test("runTrades --purge-foreign --native-before: 날짜 형식이 아니면 오�
   assert.equal(await tradeCount(), SEED_TRADES.length);
   assert.equal(await lastRun(), null);
 });
+
+// ── 단지 매칭 (complex_trade_map) ────────────────────────────────────────
+
+const NOW = "2026-12-01T00:00:00.000Z";
+/** 오늘에서 n일 전 (YYYY-MM-DD) — 최근 6개월 통계에 들어가게 한다 */
+const daysAgo = (n: number) => new Date(Date.now() - n * 24 * 3600 * 1000).toISOString().slice(0, 10);
+
+async function seedRegion(cortarNo: string, name: string, division: string) {
+  await db.execute({
+    sql: `INSERT INTO regions (cortar_no, name, city, division) VALUES (?, ?, '부천시', ?)`,
+    args: [cortarNo, name, division],
+  });
+}
+
+/** 단지 1개와 그 매물 이력 (면적 → 매물 수, 최고층) */
+async function seedComplex(no: string, name: string, cortarNo: string, areas: Record<number, number>, top: number) {
+  const stmts: { sql: string; args: (string | number)[] }[] = [
+    {
+      sql: `INSERT INTO complexes (complex_no, name, cortar_no, lat, lng, updated_at) VALUES (?, ?, ?, 37.5, 126.8, ?)`,
+      args: [no, name, cortarNo, NOW],
+    },
+  ];
+  for (const [area, n] of Object.entries(areas)) {
+    for (let i = 0; i < n; i++) {
+      stmts.push({
+        sql: `INSERT INTO articles (article_no, complex_no, price, area_exclusive, floor_info, first_seen_at, last_seen_at)
+              VALUES (?, ?, 50000, ?, ?, ?, ?)`,
+        args: [`${no}-${area}-${i}`, no, Number(area), `${i + 1}/${top}`, NOW, NOW],
+      });
+    }
+  }
+  await db.batch(stmts, "write");
+}
+
+/** 거래명 1개의 거래 (전용면적 → 건수). 가격은 면적×100+순번, 층은 maxFloor 이하 */
+async function seedTradesOf(sgg: string, umd: string, apt: string, areas: Record<string, number>, maxFloor: number) {
+  const stmts = [];
+  for (const [area, n] of Object.entries(areas)) {
+    for (let i = 0; i < n; i++) {
+      stmts.push({
+        sql: `INSERT INTO trades (sgg_code, umd_name, apt_name, area_exclusive, deal_date, price, floor) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        args: [sgg, umd, apt, Number(area), daysAgo(10 + i), Math.floor(Number(area)) * 100 + i, i === 0 ? maxFloor : 1 + (i % maxFloor)],
+      });
+    }
+  }
+  await db.batch(stmts, "write");
+}
+
+async function seedGreenTown() {
+  await seedRegion("4119210800", "중동", "부천시 원미구");
+  await seedComplex("1407", "그린타운금호한양", "4119210800", { 101: 3, 134: 3, 164: 1 }, 25);
+  await seedComplex("1408", "그린타운삼성,우성", "4119210800", { 101: 1, 128: 2, 133: 3, 167: 2, 173: 1 }, 25);
+  await seedComplex("1409", "그린타운우성2차", "4119210800", { 59: 1, 84: 4 }, 22);
+  await seedComplex("1410", "그린타운한신", "4119210800", { 113: 1, 133: 4, 149: 2 }, 25);
+  await seedTradesOf("41192", "중동", "그린타운(금호)", { "101.91": 2, "134.91": 3, "164.4": 1 }, 25);
+  await seedTradesOf("41192", "중동", "그린타운(삼성)", { "101.76": 1, "133.72": 3, "173.22": 2 }, 18);
+  await seedTradesOf("41192", "중동", "그린타운(우성1)", { "101.76": 1, "128.01": 2, "167.19": 2 }, 24);
+  await seedTradesOf("41192", "중동", "그린타운(우성2)", { "59.76": 2, "84.9": 4 }, 22);
+  await seedTradesOf("41192", "중동", "그린타운(한신)", { "113.25": 1, "133.74": 4, "149.76": 1 }, 25);
+  await seedTradesOf("41192", "중동", "그린타운(한양)", { "101.91": 2, "134.91": 2, "165.39": 2 }, 25);
+}
+
+const GREEN_TOWN_MAP = [
+  ["1407", "중동", "그린타운(금호)"],
+  ["1407", "중동", "그린타운(한양)"],
+  ["1408", "중동", "그린타운(삼성)"],
+  ["1408", "중동", "그린타운(우성1)"],
+  ["1409", "중동", "그린타운(우성2)"],
+  ["1410", "중동", "그린타운(한신)"],
+];
+
+test("runTrades: 수집 뒤 같은 마을 단지를 통째로 묶지 않고 건설사 이름별로 잇는다", async () => {
+  await seedGreenTown();
+  installFetch([]);
+  captureLog();
+  await runTrades(db, ["--from", "2026"]);
+
+  assert.deepEqual(await tradeMap(), GREEN_TOWN_MAP);
+  assert.equal((await lastRun())?.detail.matched, 4);
+});
+
+test("runTrades --purge-foreign: 지울 것이 없어도 단지 매칭을 새 규칙으로 다시 만든다", async () => {
+  await seedGreenTown();
+  forbidFetch();
+  captureLog();
+  await runTrades(db, ["--purge-foreign"]);
+
+  assert.deepEqual(await tradeMap(), GREEN_TOWN_MAP);
+});
+
+async function seedSosaJugong() {
+  await seedRegion("4119410700", "소사본동", "부천시 소사구");
+  await seedComplex("3960", "주공1단지", "4119410700", { 37: 2, 58: 4 }, 15);
+  await seedComplex("18957", "주공3단지", "4119410700", { 59: 3 }, 20);
+  await seedTradesOf("41194", "소사본동", "주공", { "37.67": 2, "58.14": 3, "59.45": 2 }, 15);
+}
+
+async function tradeStats() {
+  const rs = await db.execute(
+    `SELECT complex_no, area_group, recent_trade_count, peak_trade_price FROM complex_area_stats ORDER BY 1, 2`
+  );
+  return rs.rows.map((r) => [
+    r.complex_no,
+    Number(r.area_group),
+    Number(r.recent_trade_count),
+    r.peak_trade_price == null ? null : Number(r.peak_trade_price),
+  ]);
+}
+
+test("runTrades --remap-only: 국토부 요청 없이 매칭과 통계만 다시 만들고, 면적 조건으로 한 거래명을 두 단지에 나눈다", async () => {
+  await seedSosaJugong();
+  const calls = installFetch([]);
+  captureLog();
+  await runTrades(db, ["--remap-only"]);
+
+  assert.equal(calls.length, 0);
+  const rs = await db.execute(`SELECT * FROM complex_trade_map ORDER BY complex_no`);
+  assert.deepEqual(
+    rs.rows.map((r) => [r.complex_no, r.apt_name, r.area_min ?? null, r.area_max ?? null]),
+    [
+      ["18957", "주공", 59, null],
+      ["3960", "주공", null, 59],
+    ]
+  );
+  // 59.45㎡ 2건은 주공3단지, 37.67㎡ 2건·58.14㎡ 3건은 주공1단지 (최고가 = 면적 정수×100 + 마지막 순번)
+  assert.deepEqual(await tradeStats(), [
+    ["18957", 59, 2, 5901],
+    ["3960", 37, 2, 3701],
+    ["3960", 58, 3, 5802],
+  ]);
+  const run = await lastRun();
+  assert.equal(run?.status, "success");
+  assert.deepEqual(run?.detail, { remapOnly: true, matched: 2 });
+});
+
+test("runTrades --remap-only: 매칭이 빠진 단지의 옛 실거래 통계를 비운다", async () => {
+  await seedSosaJugong();
+  // 옛 규칙이 남긴 통계: 주공1단지 59㎡ 그룹(주공3단지 거래)과, 매칭이 아예 없는 단지 X
+  await db.batch(
+    [
+      `INSERT INTO complex_area_stats (complex_no, area_group, min_ask, ask_count, recent_trade_avg, recent_trade_count, peak_trade_price, peak_trade_date, updated_at)
+       VALUES ('3960', 59, 52000, 1, 51000, 7, 60000, '2021-09-01', '${NOW}')`,
+      `INSERT INTO complex_area_stats (complex_no, area_group, min_ask, ask_count, recent_trade_avg, recent_trade_count, peak_trade_price, peak_trade_date, updated_at)
+       VALUES ('X', 84, 70000, 2, 69000, 3, 80000, '2021-10-01', '${NOW}')`,
+    ],
+    "write"
+  );
+  installFetch([]);
+  captureLog();
+  await runTrades(db, ["--remap-only"]);
+
+  const rs = await db.execute(
+    `SELECT complex_no, area_group, min_ask, ask_count, recent_trade_avg, recent_trade_count, peak_trade_price, peak_trade_date
+     FROM complex_area_stats WHERE (complex_no='3960' AND area_group=59) OR complex_no='X' ORDER BY 1`
+  );
+  assert.deepEqual(
+    rs.rows.map((r) => ({ ...r })),
+    [
+      { complex_no: "3960", area_group: 59, min_ask: 52000, ask_count: 1, recent_trade_avg: null, recent_trade_count: 0, peak_trade_price: null, peak_trade_date: null },
+      { complex_no: "X", area_group: 84, min_ask: 70000, ask_count: 2, recent_trade_avg: null, recent_trade_count: 0, peak_trade_price: null, peak_trade_date: null },
+    ]
+  );
+});
+
+test("runTrades --remap-only --dry-run: 바뀔 줄 수만 보여 주고 아무것도 쓰지 않는다", async () => {
+  await seedGreenTown();
+  // 옛 규칙이 만든 매핑: 4개 단지 × 6개 거래명
+  const names = ["금호", "삼성", "우성1", "우성2", "한신", "한양"];
+  await db.batch(
+    ["1407", "1408", "1409", "1410"].flatMap((no) =>
+      names.map((n) => `INSERT INTO complex_trade_map (complex_no, sgg_code, umd_name, apt_name) VALUES ('${no}', '41192', '중동', '그린타운(${n})')`)
+    ),
+    "write"
+  );
+  const calls = installFetch([]);
+  const log = captureLog();
+  await runTrades(db, ["--remap-only", "--dry-run"]);
+
+  assert.equal(calls.length, 0);
+  assert.equal((await tradeMap()).length, 24);
+  assert.deepEqual(await tradeStats(), []);
+  assert.equal(await lastRun(), null);
+  const out = log.join("\n");
+  assert.match(out, /매칭 줄 24 → 6 \(추가 0, 삭제 18\)/);
+  assert.match(out, /바뀌는 단지 4개/);
+  assert.match(out, /dry-run/);
+});

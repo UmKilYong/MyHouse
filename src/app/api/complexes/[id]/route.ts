@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getReadDb } from "@/db/client";
 import { bogeumjariCondition, kbJoin, statsJoin, urgentCondition } from "@/lib/urgent";
+import { tradeMapJoin } from "@/lib/trade-join";
 
 export const dynamic = "force-dynamic";
 
@@ -131,7 +132,7 @@ export async function GET(
   const tradesRs = await db.execute({
     sql: `SELECT t.deal_date, t.price, t.floor, t.area_exclusive
           FROM complex_trade_map m
-          JOIN trades t ON t.sgg_code = m.sgg_code AND t.umd_name = m.umd_name AND t.apt_name = m.apt_name
+          JOIN trades t ON ${tradeMapJoin("m", "t")}
           WHERE m.complex_no = ? AND t.canceled = 0
             AND t.area_exclusive BETWEEN ? AND ?
           ORDER BY t.deal_date DESC LIMIT 30`,

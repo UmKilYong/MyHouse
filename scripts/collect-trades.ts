@@ -8,6 +8,8 @@
  *   npm run collect:trades -- --sgg 41210  # 특정 시군구만
  *   npm run collect:trades -- --purge-foreign --dry-run  # 섞여 들어간 다른 지역 거래: 지울 건수만 보기
  *   npm run collect:trades -- --purge-foreign            # 지우고 단지 매칭·통계 재계산 (국토부 요청 없음)
+ *   npm run collect:trades -- --remap-only --dry-run     # 단지 매칭만 다시 계산: 바뀔 줄 수만 보기
+ *   npm run collect:trades -- --remap-only               # 단지 매칭·통계만 다시 만들기 (국토부 요청 없음)
  *
  * 시군구·연 단위로 CSV를 받아 trades에 upsert.
  * 수집 후 단지↔실거래 매칭(complex_trade_map)과 complex_area_stats 실거래 컬럼 갱신.
@@ -19,6 +21,10 @@ import { nowIso } from "./lib/dates";
 import { SIDO_BY_PREFIX, sggLabel } from "./lib/trades-csv";
 import { saveYearCsv } from "./lib/trades-collect";
 import { applyForeignPurge, planForeignPurge } from "./lib/trades-purge";
+import { buildTradeMap, type TradeMapRow } from "./lib/trade-map";
+import { loadComplexProfiles, loadTradeMapRows, loadTradeNameProfiles } from "./lib/trade-map-db";
+import { TRADE_MAP_OVERRIDES } from "./lib/trade-map-overrides";
+import { tradeMapJoin } from "../src/lib/trade-join";
 import type { Client, InStatement } from "@libsql/client";
 
 const PAGE_URL = "https://rt.molit.go.kr/pt/xls/xls.do?mobileAt=";
@@ -124,97 +130,153 @@ async function fetchYearCsv(sgg: string, year: number): Promise<string> {
   throw lastError;
 }
 
-/** 아파트명 정규화: 공백/괄호/특수문자 제거 + 표기 차이 통일 후 비교 */
-function normalizeName(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/\(.*?\)/g, "")
-    .replace(/[\s\-·.']/g, "")
-    .replace(/아파트/g, "") // "미도아파트2차" ↔ "미도2차"
-    .replace(/이편한세상/g, "e편한세상") // 국토부 "이편한세상" ↔ 네이버 "e편한세상"
-    .replace(/제(\d)/g, "$1"); // "제1단지" ↔ "1단지"
+interface RemapResult {
+  /** 거래명이 하나라도 이어진 단지 수 */
+  matched: number;
+  /** 새 매칭 줄 수 */
+  rows: number;
+  /** 저장돼 있던 매칭 줄 수 */
+  before: number;
+  added: number;
+  removed: number;
+  /** 매칭이 달라지는 단지 수 */
+  changedComplexes: number;
 }
 
-/** 네이버 단지 ↔ 실거래 (sgg, umd, apt_name) 매칭 테이블 재구축 */
-async function rebuildTradeMap(db: Client): Promise<number> {
-  const complexesRs = await db.execute(
-    `SELECT c.complex_no, c.name AS complex_name, c.cortar_no, r.name AS region_name
-     FROM complexes c JOIN regions r ON r.cortar_no = c.cortar_no`
-  );
-  const tradeKeysRs = await db.execute(
-    `SELECT DISTINCT sgg_code, umd_name, apt_name FROM trades`
-  );
+const rowKey = (r: TradeMapRow) =>
+  [r.complexNo, r.sgg, r.umd, r.aptName, r.areaMin ?? "", r.areaMax ?? ""].join("\u0001");
 
-  const byArea = new Map<string, { aptName: string; norm: string }[]>();
-  for (const row of tradeKeysRs.rows) {
-    const key = `${row.sgg_code}|${row.umd_name}`;
-    if (!byArea.has(key)) byArea.set(key, []);
-    byArea.get(key)!.push({
-      aptName: String(row.apt_name),
-      norm: normalizeName(String(row.apt_name)),
-    });
+/**
+ * 네이버 단지 ↔ 실거래 (sgg, umd, apt_name) 매칭 테이블 재구축.
+ * 규칙은 scripts/lib/trade-map.ts (설명: docs/trade-map.md). dryRun 이면 계산만 하고 쓰지 않는다.
+ */
+async function rebuildTradeMap(db: Client, dryRun = false): Promise<RemapResult> {
+  const [complexes, tradeNames, before] = await Promise.all([
+    loadComplexProfiles(db),
+    loadTradeNameProfiles(db),
+    loadTradeMapRows(db),
+  ]);
+  const rows = buildTradeMap(complexes, tradeNames, TRADE_MAP_OVERRIDES);
+
+  const beforeKeys = new Set(before.map(rowKey));
+  const afterKeys = new Set(rows.map(rowKey));
+  const changed = new Set<string>();
+  let added = 0;
+  let removed = 0;
+  for (const r of rows) {
+    if (!beforeKeys.has(rowKey(r))) {
+      added++;
+      changed.add(r.complexNo);
+    }
   }
+  for (const r of before) {
+    if (!afterKeys.has(rowKey(r))) {
+      removed++;
+      changed.add(r.complexNo);
+    }
+  }
+  const result: RemapResult = {
+    matched: new Set(rows.map((r) => r.complexNo)).size,
+    rows: rows.length,
+    before: before.length,
+    added,
+    removed,
+    changedComplexes: changed.size,
+  };
+  if (dryRun) return result;
 
   const stmts: InStatement[] = [{ sql: `DELETE FROM complex_trade_map`, args: [] }];
-  let matched = 0;
-  for (const row of complexesRs.rows) {
-    const sgg = mergeSgg(String(row.cortar_no).slice(0, 5));
-    const key = `${sgg}|${row.region_name}`;
-    const candidates = byArea.get(key);
-    if (!candidates) continue;
-    const norm = normalizeName(String(row.complex_name));
-    let hits = candidates.filter((c) => c.norm === norm);
-    if (hits.length === 0) {
-      hits = candidates.filter(
-        (c) => c.norm.length >= 3 && norm.length >= 3 && (c.norm.includes(norm) || norm.includes(c.norm))
-      );
-    }
-    for (const h of hits) {
-      stmts.push({
-        sql: `INSERT OR IGNORE INTO complex_trade_map (complex_no, sgg_code, umd_name, apt_name) VALUES (?, ?, ?, ?)`,
-        args: [row.complex_no, sgg, row.region_name, h.aptName],
-      });
-    }
-    if (hits.length > 0) matched++;
+  for (const r of rows) {
+    stmts.push({
+      sql: `INSERT OR IGNORE INTO complex_trade_map (complex_no, sgg_code, umd_name, apt_name, area_min, area_max) VALUES (?, ?, ?, ?, ?, ?)`,
+      args: [r.complexNo, r.sgg, r.umd, r.aptName, r.areaMin, r.areaMax],
+    });
   }
   for (let i = 0; i < stmts.length; i += 500) {
     await db.batch(stmts.slice(i, i + 500), "write");
   }
-  return matched;
+  return result;
 }
 
-/** complex_area_stats의 실거래 컬럼 갱신 (최근 6개월 평균 + 역대 최고가) */
+/**
+ * complex_area_stats의 실거래 컬럼 갱신 (최근 6개월 평균 + 역대 최고가).
+ * 먼저 전부 비운 뒤 지금 매칭으로 다시 채운다 — 매칭이 빠진 단지·면적에 옛 값이 남지 않게.
+ */
 async function updateTradeStats(db: Client): Promise<void> {
   const now = nowIso();
   const sixMonthsAgo = new Date(Date.now() - 183 * 24 * 3600 * 1000)
     .toISOString()
     .slice(0, 10);
-  await db.execute({
-    sql: `INSERT INTO complex_area_stats
-            (complex_no, area_group, ask_count, recent_trade_avg, recent_trade_count,
-             peak_trade_price, peak_trade_date, updated_at)
-          SELECT m.complex_no,
-                 CAST(t.area_exclusive AS INTEGER),
-                 0,
-                 CAST(AVG(CASE WHEN t.deal_date >= ? THEN t.price END) AS INTEGER),
-                 SUM(CASE WHEN t.deal_date >= ? THEN 1 ELSE 0 END),
-                 MAX(t.price),
-                 SUBSTR(MAX(printf('%09d|%s', t.price, t.deal_date)), 11),
-                 ?
-          FROM complex_trade_map m
-          JOIN trades t ON t.sgg_code = m.sgg_code
-                       AND t.umd_name = m.umd_name
-                       AND t.apt_name = m.apt_name
-          WHERE t.canceled = 0
-          GROUP BY m.complex_no, CAST(t.area_exclusive AS INTEGER)
-          ON CONFLICT(complex_no, area_group) DO UPDATE SET
-            recent_trade_avg=excluded.recent_trade_avg,
-            recent_trade_count=excluded.recent_trade_count,
-            peak_trade_price=excluded.peak_trade_price,
-            peak_trade_date=excluded.peak_trade_date,
-            updated_at=excluded.updated_at`,
-    args: [sixMonthsAgo, sixMonthsAgo, now],
+  await db.batch(
+    [
+      `UPDATE complex_area_stats
+          SET recent_trade_avg=NULL, recent_trade_count=0, peak_trade_price=NULL, peak_trade_date=NULL
+        WHERE recent_trade_avg IS NOT NULL OR recent_trade_count != 0
+           OR peak_trade_price IS NOT NULL OR peak_trade_date IS NOT NULL`,
+      {
+        sql: `INSERT INTO complex_area_stats
+                (complex_no, area_group, ask_count, recent_trade_avg, recent_trade_count,
+                 peak_trade_price, peak_trade_date, updated_at)
+              SELECT m.complex_no,
+                     CAST(t.area_exclusive AS INTEGER),
+                     0,
+                     CAST(AVG(CASE WHEN t.deal_date >= ? THEN t.price END) AS INTEGER),
+                     SUM(CASE WHEN t.deal_date >= ? THEN 1 ELSE 0 END),
+                     MAX(t.price),
+                     SUBSTR(MAX(printf('%09d|%s', t.price, t.deal_date)), 11),
+                     ?
+              FROM complex_trade_map m
+              JOIN trades t ON ${tradeMapJoin("m", "t")}
+              WHERE t.canceled = 0
+              GROUP BY m.complex_no, CAST(t.area_exclusive AS INTEGER)
+              ON CONFLICT(complex_no, area_group) DO UPDATE SET
+                recent_trade_avg=excluded.recent_trade_avg,
+                recent_trade_count=excluded.recent_trade_count,
+                peak_trade_price=excluded.peak_trade_price,
+                peak_trade_date=excluded.peak_trade_date,
+                updated_at=excluded.updated_at`,
+        args: [sixMonthsAgo, sixMonthsAgo, now],
+      },
+    ],
+    "write"
+  );
+}
+
+/**
+ * 단지 매칭과 실거래 통계만 다시 만든다 (--remap-only). 국토부에는 요청하지 않는다.
+ * --dry-run 이면 바뀔 줄 수만 보여 주고 DB 에 아무것도 쓰지 않는다.
+ */
+async function runRemap(db: Client, args: string[]): Promise<void> {
+  const dryRun = args.includes("--dry-run");
+  const summary = (r: RemapResult) =>
+    `매칭 줄 ${r.before} → ${r.rows} (추가 ${r.added}, 삭제 ${r.removed}), 바뀌는 단지 ${r.changedComplexes}개, 매칭된 단지 ${r.matched}개`;
+  if (dryRun) {
+    console.log(summary(await rebuildTradeMap(db, true)));
+    console.log("dry-run — 아무것도 쓰지 않았습니다. 다시 만들려면 --dry-run 을 빼고 실행하세요.");
+    return;
+  }
+
+  await ensureSchema(db);
+  const runRs = await db.execute({
+    sql: `INSERT INTO collect_runs (kind, started_at, status) VALUES ('trades', ?, 'running') RETURNING id`,
+    args: [nowIso()],
   });
+  const runId = Number(runRs.rows[0].id);
+  try {
+    const result = await rebuildTradeMap(db);
+    await updateTradeStats(db);
+    console.log(`${summary(result)}, 실거래 통계 갱신 완료`);
+    await db.execute({
+      sql: `UPDATE collect_runs SET finished_at=?, status='success', detail=? WHERE id=?`,
+      args: [nowIso(), JSON.stringify({ remapOnly: true, matched: result.matched }), runId],
+    });
+  } catch (e) {
+    await db.execute({
+      sql: `UPDATE collect_runs SET finished_at=?, status='error', detail=? WHERE id=?`,
+      args: [nowIso(), String(e), runId],
+    });
+    throw e;
+  }
 }
 
 /**
@@ -254,7 +316,7 @@ async function runPurge(db: Client, args: string[]): Promise<void> {
   const runId = Number(runRs.rows[0].id);
   try {
     const { deleted, fetchLogReset } = await applyForeignPurge(db, plan);
-    const matched = await rebuildTradeMap(db);
+    const { matched } = await rebuildTradeMap(db);
     await updateTradeStats(db);
     console.log(
       `삭제 ${deleted}건, 수집 기록 ${fetchLogReset}건 초기화(다음 수집 때 다시 받음), 단지 매칭 ${matched}개, 실거래 통계 갱신 완료`
@@ -279,6 +341,7 @@ async function runPurge(db: Client, args: string[]): Promise<void> {
 /** 실거래 수집 1회. args 는 명령줄 인자(process.argv.slice(2)) 그대로. */
 export async function runTrades(db: Client, args: string[]): Promise<void> {
   if (args.includes("--purge-foreign")) return runPurge(db, args);
+  if (args.includes("--remap-only")) return runRemap(db, args);
   const fromIdx = args.indexOf("--from");
   const backfillFromYear = Number(
     fromIdx >= 0
@@ -354,7 +417,7 @@ export async function runTrades(db: Client, args: string[]): Promise<void> {
       }
     }
 
-    const matched = await rebuildTradeMap(db);
+    const { matched } = await rebuildTradeMap(db);
     await updateTradeStats(db);
     console.log(`단지 매칭: ${matched}개, 실거래 통계 갱신 완료`);
 

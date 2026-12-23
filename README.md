@@ -57,6 +57,10 @@ npm run collect:trades -- --from 2015        # 실거래 백필 시작 연도 �
 npm run collect:trades -- --sgg 41210        # 특정 시군구만
 npm run collect:trades -- --purge-foreign --dry-run   # 섞여 들어간 다른 지역 거래: 지울 건수만 보기
 npm run collect:trades -- --purge-foreign             # 지우고 단지 매칭·실거래 통계 재계산
+npm run collect:trades -- --remap-only --dry-run      # 단지↔실거래 매칭: 바뀔 줄 수만 보기
+npm run collect:trades -- --remap-only                # 매칭·실거래 통계만 다시 만들기 (국토부 요청 없음)
+npm run audit:trade-map                               # 틀렸을 가능성이 있는 매칭 뽑기 (읽기 전용)
+npm run audit:trade-map -- --unmapped                 # 매핑 없는 단지와 거래명 후보
 npm run collect:kb                           # KB시세 (보금자리론 판정용)
 npm run collect:kb -- --city 광명시           # 특정 시만
 ```
@@ -64,13 +68,15 @@ npm run collect:kb -- --city 광명시           # 특정 시만
 ### 테스트
 
 ```bash
-npm test    # 네이버 수집기·fin 클라이언트·실거래 수집기·로컬 DB 연결 (Node 내장 테스트, 네트워크·실제 DB 사용 안 함)
+npm test    # 네이버 수집기·fin 클라이언트·실거래 수집기·단지 매칭과 점검·단지 상세 API·로컬 DB 연결 (Node 내장 테스트, 네트워크·실제 DB 사용 안 함)
 ```
 
 테스트는 `scripts/lib/__fixtures__/fin/`(네이버)·`scripts/lib/__fixtures__/trades/`(국토부 CSV)의 실제 응답 사본과 임시 SQLite 파일로 돈다. DB 잠금 테스트는 잠금을 잡는 자식 프로세스(`scripts/lib/db-lock-holder.ts`)를 띄운다.
 
 - 국토부 CSV 사본: `gwangmyeong-2026.csv`는 41210(광명시) 2026년 응답 앞부분을 UTF-8로 바꾼 것이고, `*.euckr.csv`는 같은 내용을 응답 그대로의 EUC-KR로 나눠 둔 것이다(머리말·광명 3건·섞여 온 다른 지역 2건). 다른 지역 2건은 실제 행 형식에 맞춰 만든 것이다.
 - 실거래 수집기 테스트는 요청 사이 대기를 `TRADES_DELAY_MS=0`으로 줄여 돈다.
+- 단지 상세 API 테스트(`scripts/complex-route.test.ts`)는 서버를 띄우지 않고 라우트의 `GET` 핸들러를 임시 SQLite 로 직접 부른다.
+- 단지 매칭 테스트(`scripts/lib/trade-map.test.ts`)의 프로필은 2026-12-23 원본 DB 의 매물 면적·최고층, 거래 면적·층을 옮겨 적은 값이다.
 
 ### 실거래 검증과 정리
 
@@ -85,6 +91,13 @@ npm test    # 네이버 수집기·fin 클라이언트·실거래 수집기·로
   - 지운 시군구·연도는 `trade_fetch_log`에서 빼서 다음 수집 때 다시 받는다. 그 뒤 `complex_trade_map`과 `complex_area_stats`의 실거래 컬럼을 다시 만든다.
   - 지운 행은 다음 `sync:d1`에서 D1에서도 지워진다. D1 쓰기 예산(하루 9만 행)을 넘는 분량은 며칠에 나뉘어 지워진다.
 - 미확인 — 국토부 일일 제한으로 확인하지 못함: 구가 없던 시기(2016~2023년) 부천시 거래의 "시군구" 표기, 다른 구 동 이름으로 저장된 경계 단지 거래(성동구 신당동 등)의 "시군구" 표기. 표기가 요청한 시군구 이름과 다르면 그 행은 버려진다.
+
+### 단지 ↔ 실거래 매칭
+
+`collect:trades` 는 수집 끝에 단지와 실거래 단지명을 다시 잇는다(`complex_trade_map`). 이름 등급(괄호 안 건설사·지번 포함)과 매물 면적·최고층 대조로 잇고, 규칙으로 못 푸는 곳은 `scripts/lib/trade-map-overrides.ts`(2026-12-23 후보 검토분은 `trade-map-overrides-reviewed.ts`)에 수동으로 지정한다. 규칙·수동 지정 절차·점검 기준은 [docs/trade-map.md](docs/trade-map.md).
+
+- 매핑에는 면적 조건(`area_min` 이상·`area_max` 미만)을 걸 수 있다 — 한 거래명에 두 단지가 섞인 곳.
+- D1: 이 컬럼을 쓰는 코드를 배포·동기화하기 전에 `npm run migrate:d1` 을 먼저 실행한다. 미확인 — D1 에는 실행해 보지 않았다.
 
 ## 무료 배포 절차
 
@@ -141,4 +154,4 @@ tail -f ~/.house-collect/naver.log        # 진행 로그
 
 네이버 부동산 데이터는 비공식 API로 수집하며 약관 위반 소지가 있다. **개인·가족 용도로만 사용**하고, 재배포·상업적 이용은 하지 않는다.
 
-갱신일 2026-12-21 · 기준 커밋 eb5fc2c
+갱신일 2026-12-23 · 기준 커밋 411a01c

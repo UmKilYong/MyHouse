@@ -16,6 +16,7 @@
     "collect:parallel": "tsx scripts/collect-parallel.ts",
     "collect:trades": "tsx scripts/collect-trades.ts",
     "collect:kb": "tsx scripts/collect-kb.ts",
+    "audit:trade-map": "tsx scripts/audit-trade-map.ts",
     "collect": "tsx scripts/collect-naver.ts && tsx scripts/collect-trades.ts"
   },
   "dependencies": {
