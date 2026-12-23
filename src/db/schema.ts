@@ -83,7 +83,8 @@ export const SCHEMA_STATEMENTS: string[] = [
     PRIMARY KEY (sgg_code, deal_ym)
   )`,
 
-  // 네이버 단지 ↔ 국토부 실거래 매칭 (이름 정규화 기반, 실거래 수집 시 갱신)
+  // 네이버 단지 ↔ 국토부 실거래 매칭 (이름·면적 대조, 실거래 수집 시 갱신 — docs/trade-map.md)
+  // area_min(이상)·area_max(미만) 컬럼은 아래 COLUMN_MIGRATIONS 로 붙는다
   `CREATE TABLE IF NOT EXISTS complex_trade_map (
     complex_no TEXT NOT NULL,
     sgg_code TEXT NOT NULL,

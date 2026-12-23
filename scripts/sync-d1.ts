@@ -43,7 +43,7 @@ function tableConfigs(): TableSync[] {
     { name: "complex_area_stats", keyCols: ["complex_no", "area_group"], numKeyCols: ["area_group"], cols: ["complex_no", "area_group", "min_ask", "avg_ask", "ask_count", "recent_trade_avg", "recent_trade_count", "peak_trade_price", "peak_trade_date", "updated_at"] },
     { name: "complex_kb_price", keyCols: ["complex_no", "area_group"], numKeyCols: ["area_group"], cols: ["complex_no", "area_group", "kb_price", "updated_at"] },
     // complex_daily_stats: D1 미동기화(용량·쓰기 과다). 전일/전주/전월 변동율은 배포 사이트에서 비활성.
-    { name: "complex_trade_map", keyCols: ["complex_no", "sgg_code", "umd_name", "apt_name"], cols: ["complex_no", "sgg_code", "umd_name", "apt_name"] },
+    { name: "complex_trade_map", keyCols: ["complex_no", "sgg_code", "umd_name", "apt_name"], cols: ["complex_no", "sgg_code", "umd_name", "apt_name", "area_min", "area_max"] },
     { name: "trades", keyCols: ["id"], numKeyCols: ["id"], where: `deal_date >= '${trades2y}'`, cols: ["id", "sgg_code", "umd_name", "apt_name", "area_exclusive", "deal_date", "price", "floor", "canceled"] },
     { name: "collect_runs", keyCols: ["id"], numKeyCols: ["id"], where: "id > (SELECT COALESCE(MAX(id),0)-30 FROM collect_runs)", cols: ["id", "kind", "started_at", "finished_at", "status", "detail"] },
   ];
