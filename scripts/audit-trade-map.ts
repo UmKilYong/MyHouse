@@ -7,17 +7,19 @@
  *   npm run audit:trade-map -- --limit 200           # 보여 줄 개수 (0 = 전부)
  *   npm run audit:trade-map -- --off-area-ratio 0.5  # "없는 면적" 비율 기준 (기본 0.3)
  *   npm run audit:trade-map -- --json out.json       # 전체 결과를 JSON 으로 저장
+ *   npm run audit:trade-map -- --unmapped            # 매핑 없는 단지와, 면적·층이 맞는 미매핑 거래명 후보
  *
  * 뽑는 기준 (docs/trade-map.md "점검"):
  *   층 초과     — 단지 최고층(매물 기준)보다 높은 층의 거래가 2건 이상
  *   없는 면적   — 매물 이력에 없는 면적의 거래가 3건 이상이고 비율 기준 이상
  *   거래명 공유 — 여러 단지가 같은 거래명에 이어져 있음
+ * --unmapped 의 후보 기준: 매물 5건·거래 10건 이상, 면적 구성 90% 이상 일치, 거래 최고층이 단지 최고층 이하이고 2층 이내
  */
 import fs from "node:fs";
 import { loadEnv } from "./lib/env";
 import { getDb } from "../src/db/client";
-import { auditTradeMap, type AuditFinding } from "./lib/trade-map-audit";
-import { loadAuditTrades, loadComplexProfiles, loadTradeMapRows } from "./lib/trade-map-db";
+import { auditTradeMap, suggestUnmapped, type AuditFinding } from "./lib/trade-map-audit";
+import { loadAuditTrades, loadComplexProfiles, loadTradeMapRows, loadTradeNameProfiles } from "./lib/trade-map-db";
 
 function argValue(args: string[], name: string): string | undefined {
   const i = args.indexOf(name);
@@ -54,6 +56,35 @@ async function main() {
   if (!Number.isFinite(ratio) || ratio <= 0 || ratio > 1) throw new Error("--off-area-ratio 는 0 초과 1 이하여야 합니다");
 
   const db = getDb();
+  const jsonPath = argValue(args, "--json");
+
+  if (args.includes("--unmapped")) {
+    const [complexes, rows, tradeNames] = await Promise.all([
+      loadComplexProfiles(db),
+      loadTradeMapRows(db),
+      loadTradeNameProfiles(db),
+    ]);
+    const suggestions = suggestUnmapped(complexes, rows, tradeNames);
+    const mapped = new Set(rows.map((r) => r.complexNo));
+    const unmapped = complexes.filter((c) => !mapped.has(c.complexNo) && Object.keys(c.areas).length > 0).length;
+    console.log(
+      `매물 이력이 있는데 매핑이 없는 단지 ${unmapped}개 — 그중 면적·층이 맞는 미매핑 거래명이 같은 동에 있는 단지 ${suggestions.length}개 ` +
+        `(후보가 하나뿐인 단지 ${suggestions.filter((s) => s.candidates.length === 1).length}개)`
+    );
+    for (const s of limit === 0 ? suggestions : suggestions.slice(0, limit)) {
+      const cands = s.candidates
+        .map((c) => `${c.aptName} (${c.areas.join(",")}㎡ ${c.maxFloor}층 ${c.trades}건)`)
+        .join(" / ");
+      console.log(`${s.complexNo} ${s.name} [${s.umd}] 매물 ${s.articles}건 ${s.listingAreas.join(",")}㎡ ${s.topFloor}층 → ${cands}`);
+    }
+    if (limit > 0 && suggestions.length > limit) console.log(`… ${suggestions.length - limit}개 더 있음 (--limit 0 으로 전부 보기)`);
+    if (jsonPath) {
+      fs.writeFileSync(jsonPath, JSON.stringify({ suggestions }, null, 2));
+      console.log(`전체 결과 저장: ${jsonPath}`);
+    }
+    return;
+  }
+
   const [complexes, rows, trades] = await Promise.all([
     loadComplexProfiles(db),
     loadTradeMapRows(db),
@@ -69,7 +100,6 @@ async function main() {
   for (const f of limit === 0 ? findings : findings.slice(0, limit)) console.log(line(f));
   if (limit > 0 && findings.length > limit) console.log(`… ${findings.length - limit}개 더 있음 (--limit 0 으로 전부 보기)`);
 
-  const jsonPath = argValue(args, "--json");
   if (jsonPath) {
     fs.writeFileSync(jsonPath, JSON.stringify({ since, offAreaRatio: ratio, findings }, null, 2));
     console.log(`전체 결과 저장: ${jsonPath}`);

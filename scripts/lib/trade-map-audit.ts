@@ -145,10 +145,58 @@ export interface UnmappedSuggestion {
   candidates: { aptName: string; trades: number; areas: number[]; maxFloor: number | null }[];
 }
 
+/** 후보를 내는 기준 */
+const SUGGEST_MIN_ARTICLES = 5;
+const SUGGEST_MIN_TRADES = 10;
+const SUGGEST_MIN_SHARE = 0.9;
+const SUGGEST_FLOOR_GAP = 2;
+
+/**
+ * 매핑이 없는 단지마다, 같은 동의 아직 어느 단지에도 안 이어진 거래명 가운데
+ * 면적 구성과 최고층이 맞는 것을 후보로 낸다 (개명·표기 차이로 이름이 안 맞는 곳을 찾는 용도).
+ * 후보는 사람이 확인한 뒤 수동 지정(trade-map-overrides.ts)에 넣는다 — 자동으로 잇지 않는다.
+ */
 export function suggestUnmapped(
-  _complexes: ComplexProfile[],
-  _rows: TradeMapRow[],
-  _tradeNames: TradeNameProfile[]
+  complexes: ComplexProfile[],
+  rows: TradeMapRow[],
+  tradeNames: TradeNameProfile[]
 ): UnmappedSuggestion[] {
-  return [];
+  const mapped = new Set(rows.map((r) => r.complexNo));
+  const claimed = new Set(rows.map((r) => `${r.sgg}|${r.umd}|${r.aptName}`));
+  const freeByDong = new Map<string, TradeNameProfile[]>();
+  for (const t of tradeNames) {
+    if (claimed.has(`${t.sgg}|${t.umd}|${t.aptName}`)) continue;
+    const key = `${t.sgg}|${t.umd}`;
+    if (!freeByDong.has(key)) freeByDong.set(key, []);
+    freeByDong.get(key)!.push(t);
+  }
+  const sum = (areas: Record<number, number>) => Object.values(areas).reduce((a, b) => a + b, 0);
+  /** from 의 건수 중 to 의 면적(±1㎡)에 드는 비율 */
+  const share = (from: Record<number, number>, to: number[]) => {
+    let ok = 0;
+    for (const [a, n] of Object.entries(from)) {
+      if (to.some((x) => Math.abs(x - Number(a)) <= AREA_TOLERANCE)) ok += n;
+    }
+    return ok / sum(from);
+  };
+
+  const out: UnmappedSuggestion[] = [];
+  for (const c of complexes) {
+    const articles = sum(c.areas);
+    if (mapped.has(c.complexNo) || articles < SUGGEST_MIN_ARTICLES || c.topFloor === null) continue;
+    const listed = Object.keys(c.areas).map(Number).sort((a, b) => a - b);
+    const candidates = [];
+    for (const t of freeByDong.get(`${c.sgg}|${c.umd}`) ?? []) {
+      const trades = sum(t.areas);
+      if (trades < SUGGEST_MIN_TRADES || t.maxFloor === null) continue;
+      if (t.maxFloor > c.topFloor || c.topFloor - t.maxFloor > SUGGEST_FLOOR_GAP) continue;
+      const traded = Object.keys(t.areas).map(Number).sort((a, b) => a - b);
+      if (share(t.areas, listed) < SUGGEST_MIN_SHARE || share(c.areas, traded) < SUGGEST_MIN_SHARE) continue;
+      candidates.push({ aptName: t.aptName, trades, areas: traded, maxFloor: t.maxFloor });
+    }
+    if (candidates.length === 0) continue;
+    candidates.sort((a, b) => b.trades - a.trades);
+    out.push({ complexNo: c.complexNo, name: c.name, sgg: c.sgg, umd: c.umd, articles, listingAreas: listed, topFloor: c.topFloor, candidates });
+  }
+  return out.sort((a, b) => b.articles - a.articles || (a.complexNo < b.complexNo ? -1 : 1));
 }
