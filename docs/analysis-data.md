@@ -32,7 +32,7 @@ const r = await db.execute("SELECT ...");
 - `complex_kb_price(complex_no, area_group, kb_price=KB일반거래가(만원))` — 보금자리론 판정용
 - `complex_daily_stats(complex_no, area_group, date, min_price, avg_price)` — 전일/전주/전월 변동율 계산
 - `trades(sgg_code, umd_name=동, apt_name=단지명, area_exclusive, deal_date, price, floor, canceled)` — 국토부 실거래
-- `complex_trade_map(complex_no, sgg_code, umd_name, apt_name)` — 단지↔실거래 매칭
+- `complex_trade_map(complex_no, sgg_code, umd_name, apt_name, area_min, area_max)` — 단지↔실거래 매칭. `area_min`(이상)·`area_max`(미만)가 있으면 그 전용면적 범위의 거래만 그 단지 것이다. 규칙과 조인 조건은 [trade-map.md](trade-map.md)
 
 ## 자주 쓰는 조인
 
@@ -58,3 +58,5 @@ ORDER BY c.total_households DESC;
 - 부천 시군구 코드는 옛 구 코드(41192 원미 / 41194 소사 / 41196 오정) — 실거래도 이 코드.
 - 급매/보금자리론 판정 로직은 `src/lib/urgent.ts` 참고.
 - 현재 로컬 DB 커버리지는 수집 진행 상황에 따라 다르다. 확인: `npm run q "SELECT city, COUNT(DISTINCT complex_no) FROM complexes c JOIN regions r ON r.cortar_no=c.cortar_no GROUP BY city" -- --table`
+
+갱신일 2026-12-23 · 기준 커밋 411a01c
