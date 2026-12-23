@@ -2,7 +2,7 @@
  * 단지↔실거래 매칭 점검 (순수 함수) — 틀렸을 가능성이 있는 매핑을 뽑는다.
  * 기준 설명은 docs/trade-map.md "점검".
  */
-import { AREA_TOLERANCE, type ComplexProfile, type TradeMapRow } from "./trade-map";
+import { AREA_TOLERANCE, type ComplexProfile, type TradeMapRow, type TradeNameProfile } from "./trade-map";
 
 /** 거래 묶음: 같은 거래명·전용면적·층의 거래 수 (해제 제외, 점검 기간 안) */
 export interface AuditTrade {
@@ -130,4 +130,25 @@ export function auditTradeMap(
       b.offArea - a.offArea ||
       (a.complexNo < b.complexNo ? -1 : a.complexNo > b.complexNo ? 1 : 0)
   );
+}
+
+/** 매핑이 없는 단지와, 같은 동에서 면적·층이 맞는 아직 안 이어진 거래명 */
+export interface UnmappedSuggestion {
+  complexNo: string;
+  name: string;
+  sgg: string;
+  umd: string;
+  /** 매물 이력 건수 */
+  articles: number;
+  listingAreas: number[];
+  topFloor: number | null;
+  candidates: { aptName: string; trades: number; areas: number[]; maxFloor: number | null }[];
+}
+
+export function suggestUnmapped(
+  _complexes: ComplexProfile[],
+  _rows: TradeMapRow[],
+  _tradeNames: TradeNameProfile[]
+): UnmappedSuggestion[] {
+  return [];
 }

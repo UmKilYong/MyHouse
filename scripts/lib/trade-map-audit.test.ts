@@ -1,8 +1,8 @@
 /** 단지↔실거래 매칭 점검 테스트 */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { auditTradeMap, type AuditTrade } from "./trade-map-audit";
-import type { ComplexProfile, TradeMapRow } from "./trade-map";
+import { auditTradeMap, suggestUnmapped, type AuditTrade } from "./trade-map-audit";
+import type { ComplexProfile, TradeMapRow, TradeNameProfile } from "./trade-map";
 
 const SGG = "41192";
 const cx = (complexNo: string, name: string, areas: Record<number, number>, topFloor: number | null): ComplexProfile => ({
@@ -105,4 +105,57 @@ test("auditTradeMap: 매물 이력이 없는 단지는 면적·층을 판단하�
 
 test("auditTradeMap: 매핑이 없으면 빈 배열", () => {
   assert.deepEqual(auditTradeMap([cx("1", "가나다", { 84: 5 }, 20)], [], []), []);
+});
+
+// ── 매핑 없는 단지의 후보 ────────────────────────────────────────────────
+
+const tname = (aptName: string, areas: Record<number, number>, maxFloor: number | null): TradeNameProfile => ({
+  sgg: SGG, umd: "중동", aptName, areas, maxFloor,
+});
+const FOREST = cx("103413", "부평센트럴포레스트", { 59: 33, 84: 71, 108: 13 }, 15);
+const LH2 = tname("부평LH2단지", { 59: 298, 84: 202, 108: 52 }, 15);
+
+test("suggestUnmapped: 매핑 없는 단지에 면적·층이 맞는 미매핑 거래명을 후보로 낸다", () => {
+  const got = suggestUnmapped([FOREST], [], [LH2, tname("센트럴아파트", { 56: 10, 59: 3, 60: 1, 61: 2 }, 12)]);
+  assert.deepEqual(got, [
+    {
+      complexNo: "103413",
+      name: "부평센트럴포레스트",
+      sgg: SGG,
+      umd: "중동",
+      articles: 117,
+      listingAreas: [59, 84, 108],
+      topFloor: 15,
+      candidates: [{ aptName: "부평LH2단지", trades: 552, areas: [59, 84, 108], maxFloor: 15 }],
+    },
+  ]);
+});
+
+test("suggestUnmapped: 이미 매핑이 있는 단지와 이미 다른 단지에 이어진 거래명은 빼고 본다", () => {
+  assert.deepEqual(suggestUnmapped([FOREST], [row("103413", "센트럴아파트")], [LH2]), []);
+  assert.deepEqual(suggestUnmapped([FOREST], [row("999", "부평LH2단지")], [LH2]), []);
+});
+
+test("suggestUnmapped: 매물 5건·거래 10건 미만이면 후보를 내지 않는다", () => {
+  assert.deepEqual(suggestUnmapped([cx("1", "가", { 59: 4 }, 15)], [], [tname("나", { 59: 50 }, 15)]), []);
+  assert.deepEqual(suggestUnmapped([cx("1", "가", { 59: 5 }, 15)], [], [tname("나", { 59: 9 }, 15)]), []);
+  assert.equal(suggestUnmapped([cx("1", "가", { 59: 5 }, 15)], [], [tname("나", { 59: 10 }, 15)]).length, 1);
+});
+
+test("suggestUnmapped: 거래 면적의 90% 이상이 매물 면적이고, 매물의 90% 이상이 거래 면적이어야 한다", () => {
+  const c = cx("1", "가", { 59: 9, 84: 1 }, 15);
+  // 거래의 20% 가 매물에 없는 면적
+  assert.deepEqual(suggestUnmapped([c], [], [tname("나", { 59: 80, 114: 20 }, 15)]), []);
+  // 매물의 90% 가 거래 면적 — 통과
+  assert.equal(suggestUnmapped([c], [], [tname("나", { 59: 100 }, 15)]).length, 1);
+  // 매물의 80% 만 거래 면적
+  assert.deepEqual(suggestUnmapped([cx("1", "가", { 59: 8, 84: 2 }, 15)], [], [tname("나", { 59: 100 }, 15)]), []);
+});
+
+test("suggestUnmapped: 거래 최고층이 단지 최고층보다 높거나 3층 넘게 낮으면 후보가 아니다", () => {
+  const c = cx("1", "가", { 59: 10 }, 15);
+  assert.deepEqual(suggestUnmapped([c], [], [tname("나", { 59: 50 }, 16)]), []);
+  assert.deepEqual(suggestUnmapped([c], [], [tname("나", { 59: 50 }, 12)]), []);
+  assert.equal(suggestUnmapped([c], [], [tname("나", { 59: 50 }, 13)]).length, 1);
+  assert.deepEqual(suggestUnmapped([cx("1", "가", { 59: 10 }, null)], [], [tname("나", { 59: 50 }, 15)]), []);
 });
