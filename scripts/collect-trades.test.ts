@@ -264,7 +264,7 @@ async function seedRegion(cortarNo: string, name: string, division: string) {
 
 /** 단지 1개와 그 매물 이력 (면적 → 매물 수, 최고층) */
 async function seedComplex(no: string, name: string, cortarNo: string, areas: Record<number, number>, top: number) {
-  const stmts = [
+  const stmts: { sql: string; args: (string | number)[] }[] = [
     {
       sql: `INSERT INTO complexes (complex_no, name, cortar_no, lat, lng, updated_at) VALUES (?, ?, ?, 37.5, 126.8, ?)`,
       args: [no, name, cortarNo, NOW],
