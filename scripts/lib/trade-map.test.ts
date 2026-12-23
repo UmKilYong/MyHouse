@@ -626,3 +626,13 @@ test("buildTradeMap: 거래명이 바뀐 부천중동역푸르지오2차B단지�
     "26077": ["부천중동역2차푸르지오(B단지)", "중동역푸르지오2차"],
   });
 });
+
+test("TRADE_MAP_OVERRIDES: 단지마다 한 번만 나오고, 거래명과 근거가 비어 있지 않다", () => {
+  const seen = new Set<string>();
+  for (const o of TRADE_MAP_OVERRIDES) {
+    assert.ok(!seen.has(o.complexNo), `단지 ${o.complexNo}(${o.name}) 중복`);
+    seen.add(o.complexNo);
+    assert.ok(o.trades.length > 0 && o.trades.every((t) => t.aptName.length > 0), `단지 ${o.complexNo} 거래명 없음`);
+    assert.ok(o.note.length > 0, `단지 ${o.complexNo} 근거 없음`);
+  }
+});

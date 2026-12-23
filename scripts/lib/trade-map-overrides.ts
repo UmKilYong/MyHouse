@@ -1,4 +1,5 @@
 import type { TradeMapOverride } from "./trade-map";
+import { REVIEWED_TRADE_MAP_OVERRIDES } from "./trade-map-overrides-reviewed";
 
 /**
  * 이름·면적 규칙으로 풀 수 없는 단지의 수동 지정.
@@ -55,4 +56,6 @@ export const TRADE_MAP_OVERRIDES: TradeMapOverride[] = [
     trades: [{ aptName: "소새울역중흥에스클래스" }, { aptName: "주공뜨란채" }],
     note: "개명 — '주공뜨란채'가 옛 이름. 75·84㎡ 20층 일치",
   },
+  // 2026-12-23 후보 검토분 (trade-map-overrides-reviewed.ts)
+  ...REVIEWED_TRADE_MAP_OVERRIDES,
 ];
