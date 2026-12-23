@@ -94,7 +94,7 @@ npm test    # 네이버 수집기·fin 클라이언트·실거래 수집기·단
 
 ### 단지 ↔ 실거래 매칭
 
-`collect:trades` 는 수집 끝에 단지와 실거래 단지명을 다시 잇는다(`complex_trade_map`). 이름 등급(괄호 안 건설사·지번 포함)과 매물 면적·최고층 대조로 잇고, 규칙으로 못 푸는 곳은 `scripts/lib/trade-map-overrides.ts` 에 수동으로 지정한다. 규칙·수동 지정 절차·점검 기준은 [docs/trade-map.md](docs/trade-map.md).
+`collect:trades` 는 수집 끝에 단지와 실거래 단지명을 다시 잇는다(`complex_trade_map`). 이름 등급(괄호 안 건설사·지번 포함)과 매물 면적·최고층 대조로 잇고, 규칙으로 못 푸는 곳은 `scripts/lib/trade-map-overrides.ts`(2026-12-23 후보 검토분은 `trade-map-overrides-reviewed.ts`)에 수동으로 지정한다. 규칙·수동 지정 절차·점검 기준은 [docs/trade-map.md](docs/trade-map.md).
 
 - 매핑에는 면적 조건(`area_min` 이상·`area_max` 미만)을 걸 수 있다 — 한 거래명에 두 단지가 섞인 곳.
 - D1: 이 컬럼을 쓰는 코드를 배포·동기화하기 전에 `npm run migrate:d1` 을 먼저 실행한다. 미확인 — D1 에는 실행해 보지 않았다.
