@@ -60,7 +60,7 @@ export const AREA_TOLERANCE = 1;
 /** "면적이 전혀 안 겹친다"고 판단하는 데 필요한 최소 매물 수·거래 수 */
 const MIN_ARTICLES_FOR_VETO = 3;
 const MIN_TRADES_FOR_VETO = 5;
-/** 등급이 낮은 거래명을 덧붙일 때 필요한 면적 일치 비율 */
+/** 등급이 낮은 거래명을 덧붙일 때, 한쪽에만 동 이름이 붙은 이름을 이을 때 필요한 면적 일치 비율 */
 const COMPLEMENT_FIT = 0.8;
 /** 다른 단지가 이만큼 더 잘 맞으면 양보한다 */
 const YIELD_MARGIN = 0.1;
@@ -192,22 +192,80 @@ function tierOfForm(c: NameForm, cParts: NameParts, t: NameForm, tParts: NamePar
   return 0;
 }
 
+// ── 동 이름 접두·어순 ────────────────────────────────────────────────────
+
+/** 번호(차수·단지)를 뺀 이름과 번호 목록: "마전3풍림아이원" → ["마전풍림아이원", "3"] */
+function splitNumbers(s: string): [string, string] {
+  const numbers = s.match(/\d+(?:,\d+)*/g) ?? [];
+  return [s.replace(/\d+(?:,\d+)*/g, ""), numbers.sort().join("|")];
+}
+
+/** 두 글자 이상인 두 덩어리의 앞뒤만 바뀌었는가: "송도아이파크" ↔ "아이파크송도" */
+function isSwap(a: string, b: string): boolean {
+  if (a.length !== b.length || a.length < 4) return false;
+  for (let k = 2; k <= a.length - 2; k++) if (a.slice(k) + a.slice(0, k) === b) return true;
+  return false;
+}
+
+/** 번호의 자리나 두 낱말의 앞뒤만 다른 같은 이름인가 */
+function sameReordered(a: string, b: string): boolean {
+  if (a === b) return false;
+  const [restA, numbersA] = splitNumbers(a);
+  const [restB, numbersB] = splitNumbers(b);
+  if (numbersA !== numbersB || restA.length < 2) return false;
+  return restA === restB || isSwap(restA, restB);
+}
+
+/**
+ * 이름 앞에 붙은 법정동 이름을 뗀 꼴들. "신림동부"(신림동) → ["동부"], "신림동쌍용" → ["쌍용", "동쌍용"].
+ * 어간이 한 글자인 동("창동"·"중동")은 "동"까지 붙은 꼴만 떼고, 떼고 한 글자만 남으면 떼지 않는다.
+ */
+function withoutDong(s: string, umd: string): string[] {
+  const dong = clean(umd.replace(/\d+가$/, ""));
+  const stem = dong.endsWith("동") ? dong.slice(0, -1) : dong;
+  const prefixes = stem.length >= 2 && stem !== dong ? [dong, stem] : [dong];
+  const out: string[] = [];
+  for (const p of prefixes) if (p && s.startsWith(p) && s.length - p.length >= 2) out.push(s.slice(p.length));
+  return out;
+}
+
+/**
+ * 표기는 다르지만 같은 이름으로 볼 수 있는 꼴.
+ *  3 = 번호의 자리나 두 낱말의 앞뒤만 다르다, 또는 양쪽에 동 이름이 있고 "동" 글자만 다르다
+ *  1 = 한쪽에만 동 이름이 앞에 붙었다 — 이름이 일부만 맞는 것(포함)과 같은 급으로 본다
+ */
+function looseTier(c: string, t: string, umd: string | undefined): NameTier {
+  if (!c || !t) return 0;
+  if (sameReordered(c, t)) return 3;
+  if (!umd) return 0;
+  const cs = withoutDong(c, umd);
+  const ts = withoutDong(t, umd);
+  const same = (a: string, b: string) => a === b || sameReordered(a, b);
+  if (cs.some((x) => ts.some((y) => same(x, y)))) return 3;
+  if (cs.some((x) => same(x, t)) || ts.some((x) => same(c, x))) return 1;
+  return 0;
+}
+
 /**
  * 단지명과 거래명이 이름으로 얼마나 맞는지.
  *  4 = 표기 차이만 있는 같은 이름 ("미리내동성" ↔ "미리내마을(동성)")
- *  3 = 거래명 괄호 안 이름이 단지명에 들어 있다 ("그린타운금호한양" ↔ "그린타운(금호)")
+ *  3 = 거래명 괄호 안 이름이 단지명에 들어 있다 ("그린타운금호한양" ↔ "그린타운(금호)"),
+ *      또는 번호의 자리·두 낱말의 앞뒤만 다르다 ("마전풍림아이원3차" ↔ "마전3차풍림아이원")
  *  2 = 괄호 밖 이름만 같다 ("대동(477-1)" ↔ "대동")
- *  1 = 괄호 밖 이름의 한쪽이 다른 쪽을 포함한다 (3글자 이상)
+ *  1 = 괄호 밖 이름의 한쪽이 다른 쪽을 포함한다 (3글자 이상),
+ *      또는 한쪽에만 동 이름이 앞에 붙었다 ("정릉대우" ↔ "대우")
+ * umd(법정동 이름)를 주면 동 이름 접두를 본다: 양쪽에 있고 "동" 글자만 다르면 3
+ * ("신림쌍용" ↔ "신림동쌍용아파트").
  *  0 = 후보가 아니다 (지번이 서로 다른 경우 포함)
  */
 export function nameTier(complexName: string, tradeName: string, umd?: string): NameTier {
-  void umd;
   const c = parseName(complexName);
   const t = parseName(tradeName);
   if (c.lots.length > 0 && t.lots.length > 0 && !c.lots.some((l) => t.lots.includes(l))) return 0;
   let best: NameTier = 0;
   for (const form of c.forms) {
-    const tier = tierOfForm(form, c, t.forms[0], t);
+    let tier = tierOfForm(form, c, t.forms[0], t);
+    if (tier < 3) tier = Math.max(tier, looseTier(form.full, t.forms[0].full, umd)) as NameTier;
     if (tier > best) best = tier;
   }
   return best;
@@ -269,8 +327,15 @@ function matchWithinDong(complexes: ComplexProfile[], tradeNames: TradeNameProfi
   let edges: Edge[] = [];
   for (const c of complexes) {
     for (const t of tradeNames) {
-      const tier = nameTier(c.name, t.aptName);
-      if (tier > 0) edges.push({ c, t, tier, fit: areaFit(c, t) });
+      const tier = nameTier(c.name, t.aptName, c.umd);
+      if (tier === 0) continue;
+      const fit = areaFit(c, t);
+      // 한쪽에만 동 이름이 붙어서 맞은 이름("정릉대우" ↔ "대우")은 근거가 약하다 — 면적·층이 맞을 때만 후보로 둔다
+      if (tier === 1 && nameTier(c.name, t.aptName) === 0) {
+        const floorOk = c.topFloor === null || t.maxFloor === null || t.maxFloor <= c.topFloor;
+        if (fit === null || fit < COMPLEMENT_FIT || !floorOk) continue;
+      }
+      edges.push({ c, t, tier, fit });
     }
   }
 

@@ -427,19 +427,23 @@ test("nameTier: '마을'을 떼면 두 글자가 되는 이름도 '마을'까지
 
 // ── 동 이름 접두·어순 (2026-12-23 매핑 없는 단지 후보 검토에서 나온 유형) ──
 
-test("nameTier: 동 이름을 앞에 붙인 것만 다르면 괄호 밖 이름이 같은 것으로 본다 = 2", () => {
-  assert.equal(nameTier("신림쌍용", "신림동쌍용아파트", "신림동"), 2);
-  assert.equal(nameTier("정릉대우", "대우", "정릉동"), 2);
-  assert.equal(nameTier("쌍문삼성래미안", "쌍문동삼성래미안", "쌍문동"), 2);
+test("nameTier: 양쪽에 동 이름이 있고 '동' 글자만 다르면 같은 이름으로 본다 = 3", () => {
+  assert.equal(nameTier("신림쌍용", "신림동쌍용아파트", "신림동"), 3);
+  assert.equal(nameTier("쌍문삼성래미안", "쌍문동삼성래미안", "쌍문동"), 3);
+});
+
+test("nameTier: 한쪽에만 동 이름이 붙었으면 포함과 같은 등급이다 = 1 (두 글자 이름도)", () => {
+  assert.equal(nameTier("정릉대우", "대우", "정릉동"), 1);
   // "신림동부" = 신림 + 동부
-  assert.equal(nameTier("신림동부", "동부", "신림동"), 2);
+  assert.equal(nameTier("신림동부", "동부", "신림동"), 1);
   // 동 이름 뒤에 "N가"가 붙은 법정동
-  assert.equal(nameTier("대우", "당산대우", "당산동2가"), 2);
+  assert.equal(nameTier("대우", "당산대우", "당산동2가"), 1);
 });
 
 test("nameTier: 동 이름이 한 글자 어간이면 '동'까지 붙은 꼴만 뗀다", () => {
-  assert.equal(nameTier("창동대우", "대우", "창동"), 2);
-  assert.equal(nameTier("중앙하이츠", "앙하이츠", "중동"), 0);
+  assert.equal(nameTier("창동대우", "대우", "창동"), 1);
+  assert.equal(nameTier("중흥", "흥", "중동"), 0);
+  assert.equal(nameTier("중대우", "대우", "중동"), 0);
 });
 
 test("nameTier: 동 이름을 떼고 한 글자만 남으면 떼지 않는다", () => {
@@ -473,8 +477,12 @@ test("nameTier: 세 글자 이하이거나 한 글자만 옮긴 이름은 앞뒤
   assert.equal(nameTier("가나다라", "나다라가", "송내동"), 0);
 });
 
-test("nameTier: 동 이름 접두와 번호 자리가 함께 다르면 = 2", () => {
-  assert.equal(nameTier("방화태승훼미리2차", "방화동2차태승훼미리", "방화동"), 2);
+test("nameTier: 양쪽에 동 이름이 있으면 번호 자리가 함께 달라도 = 3", () => {
+  assert.equal(nameTier("방화태승훼미리2차", "방화동2차태승훼미리", "방화동"), 3);
+});
+
+test("nameTier: 한쪽에만 동 이름이 붙고 번호 자리도 다르면 = 1", () => {
+  assert.equal(nameTier("목동3차월드메르디앙", "월드메르디앙3", "목동"), 1);
 });
 
 test("buildTradeMap: 마전풍림아이원 1·2·3차는 차수가 같은 거래명만 갖는다", () => {
@@ -514,4 +522,62 @@ test("buildTradeMap: 동 이름만 붙은 단지는 그 동의 두 글자 거래
     [tn("대우", "정릉동", { 43: 221, 59: 136, 84: 91, 114: 44 }, 18, "11290")]
   );
   assert.deepEqual(namesByComplex(rows), { "1186": ["대우"] });
+});
+
+test("buildTradeMap: 한쪽에만 동 이름이 붙은 단지는 포함으로 맞은 단지를 밀어내지 않는다", () => {
+  // 2026-12-23 원본: 목동 '대원칸타빌'(94건)은 두 단지가 함께 쓴다. 이름만으로는 어느 쪽인지 가를 수 없다
+  const rows = buildTradeMap(
+    [cx("3434", "대원칸타빌1차", "목동", {}, null, "11470"), cx("9797", "목동대원칸타빌", "목동", {}, null, "11470")],
+    [tn("대원칸타빌", "목동", { 81: 29, 84: 51, 107: 14 }, 16, "11470")]
+  );
+  assert.deepEqual(namesByComplex(rows), { "3434": ["대원칸타빌"], "9797": ["대원칸타빌"] });
+});
+
+test("buildTradeMap: 동 이름까지 같은 단지가 있으면 동 이름 없는 단지는 그 거래명을 갖지 않는다", () => {
+  const rows = buildTradeMap(
+    [
+      cx("14188", "개성하이뷰", "산본동", { 66: 3, 71: 2, 76: 3, 77: 6 }, 10, "41410"),
+      cx("X", "산본개성하이뷰", "산본동", {}, null, "41410"),
+    ],
+    [
+      tn("개성하이뷰(101동)", "산본동", { 76: 7 }, 10, "41410"),
+      tn("산본동개성하이뷰", "산본동", { 63: 12, 65: 11, 67: 19, 77: 9, 78: 13, 80: 12 }, 10, "41410"),
+    ]
+  );
+  assert.deepEqual(namesByComplex(rows), { "14188": ["개성하이뷰(101동)"], X: ["산본동개성하이뷰"] });
+});
+
+// 한쪽에만 동 이름이 붙어서 맞은 이름은 근거가 약하다 — 면적·층이 맞을 때만 잇는다
+
+test("buildTradeMap: 매물 이력이 없는 단지는 한쪽에만 동 이름이 붙은 거래명에 잇지 않는다", () => {
+  // 2026-12-23 원본: 명일동 '우성(356)'은 77세대인데 '명일우성'은 314건 — 다른 단지다
+  const rows = buildTradeMap(
+    [cx("18555", "우성(356)", "명일동", {}, null, "11740")],
+    [tn("명일우성", "명일동", { 84: 173, 133: 141 }, 15, "11740")]
+  );
+  assert.deepEqual(rows, []);
+});
+
+test("buildTradeMap: 한쪽에만 동 이름이 붙은 거래명은 거래의 80% 이상이 매물 면적일 때만 잇는다", () => {
+  const complex = [cx("C", "정릉대우", "정릉동", { 84: 10 }, 18, "11290")];
+  const at80 = buildTradeMap(complex, [tn("대우", "정릉동", { 59: 20, 84: 80 }, 18, "11290")]);
+  assert.deepEqual(namesByComplex(at80), { C: ["대우"] });
+  const at79 = buildTradeMap(complex, [tn("대우", "정릉동", { 59: 21, 84: 79 }, 18, "11290")]);
+  assert.deepEqual(at79, []);
+});
+
+test("buildTradeMap: 한쪽에만 동 이름이 붙은 거래명은 거래 최고층이 단지 최고층 이하일 때만 잇는다", () => {
+  const complex = [cx("C", "정릉대우", "정릉동", { 84: 10 }, 18, "11290")];
+  const same = buildTradeMap(complex, [tn("대우", "정릉동", { 84: 80 }, 18, "11290")]);
+  assert.deepEqual(namesByComplex(same), { C: ["대우"] });
+  const over = buildTradeMap(complex, [tn("대우", "정릉동", { 84: 80 }, 19, "11290")]);
+  assert.deepEqual(over, []);
+});
+
+test("buildTradeMap: 세 글자 이상 포함으로 맞은 이름은 매물 이력이 없어도 잇는다", () => {
+  const rows = buildTradeMap(
+    [cx("9797", "목동대원칸타빌", "목동", {}, null, "11470")],
+    [tn("대원칸타빌", "목동", { 81: 29, 84: 51, 107: 14 }, 16, "11470")]
+  );
+  assert.deepEqual(namesByComplex(rows), { "9797": ["대원칸타빌"] });
 });
