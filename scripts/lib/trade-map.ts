@@ -200,7 +200,8 @@ function tierOfForm(c: NameForm, cParts: NameParts, t: NameForm, tParts: NamePar
  *  1 = 괄호 밖 이름의 한쪽이 다른 쪽을 포함한다 (3글자 이상)
  *  0 = 후보가 아니다 (지번이 서로 다른 경우 포함)
  */
-export function nameTier(complexName: string, tradeName: string): NameTier {
+export function nameTier(complexName: string, tradeName: string, umd?: string): NameTier {
+  void umd;
   const c = parseName(complexName);
   const t = parseName(tradeName);
   if (c.lots.length > 0 && t.lots.length > 0 && !c.lots.some((l) => t.lots.includes(l))) return 0;
