@@ -155,6 +155,17 @@ const COLUMN_MIGRATIONS: { table: string; column: string; ddl: string }[] = [
     column: "initial_price",
     ddl: `ALTER TABLE articles ADD COLUMN initial_price INTEGER`,
   },
+  // 한 거래명에 두 단지가 섞인 곳을 가르는 전용면적 조건 (area_min 이상, area_max 미만. NULL = 조건 없음)
+  {
+    table: "complex_trade_map",
+    column: "area_min",
+    ddl: `ALTER TABLE complex_trade_map ADD COLUMN area_min REAL`,
+  },
+  {
+    table: "complex_trade_map",
+    column: "area_max",
+    ddl: `ALTER TABLE complex_trade_map ADD COLUMN area_max REAL`,
+  },
 ];
 
 /** libSQL Client과 D1HttpClient 모두 만족하는 최소 인터페이스 */

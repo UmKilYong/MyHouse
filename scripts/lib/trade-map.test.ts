@@ -1,0 +1,349 @@
+/**
+ * 단지↔실거래 매칭 규칙 테스트.
+ * 프로필(매물 면적·최고층, 거래 면적·최고층)은 2026-12-23 원본 DB 에서 옮겨 적은 값이고,
+ * 기대값은 사람이 면적·층을 대조해 확인한 매핑이다.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  buildTradeMap,
+  nameTier,
+  type ComplexProfile,
+  type TradeMapOverride,
+  type TradeMapRow,
+  type TradeNameProfile,
+} from "./trade-map";
+import { TRADE_MAP_OVERRIDES } from "./trade-map-overrides";
+
+const cx = (
+  complexNo: string,
+  name: string,
+  umd: string,
+  areas: Record<number, number>,
+  topFloor: number | null,
+  sgg = "41192"
+): ComplexProfile => ({ complexNo, name, sgg, umd, areas, topFloor });
+
+const tn = (
+  aptName: string,
+  umd: string,
+  areas: Record<number, number>,
+  maxFloor: number | null,
+  sgg = "41192"
+): TradeNameProfile => ({ sgg, umd, aptName, areas, maxFloor });
+
+/** 단지 번호 → 거래명 목록(정렬) */
+function namesByComplex(rows: TradeMapRow[]): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const r of rows) (out[r.complexNo] ??= []).push(r.aptName);
+  for (const k of Object.keys(out)) out[k].sort();
+  return out;
+}
+
+// ── 제보 사례 1: 부천 중동 그린타운 ──────────────────────────────────────
+
+const GREEN_COMPLEXES = [
+  cx("1407", "그린타운금호한양", "중동", { 101: 26, 134: 26, 164: 6, 165: 4 }, 25),
+  cx("1408", "그린타운삼성,우성", "중동", { 101: 7, 128: 10, 133: 26, 167: 14, 173: 8 }, 25),
+  cx("1409", "그린타운우성2차", "중동", { 59: 1, 84: 20 }, 22),
+  cx("1410", "그린타운한신", "중동", { 113: 3, 133: 44, 149: 20, 153: 2 }, 25),
+];
+const GREEN_TRADES = [
+  tn("그린타운(금호)", "중동", { 101: 63, 134: 83, 164: 44 }, 25),
+  tn("그린타운(삼성)", "중동", { 101: 34, 133: 93, 173: 55 }, 18),
+  tn("그린타운(우성1)", "중동", { 101: 33, 128: 41, 167: 47 }, 24),
+  tn("그린타운(우성2)", "중동", { 59: 91, 84: 167 }, 22),
+  tn("그린타운(한신)", "중동", { 113: 33, 133: 151, 149: 37, 184: 13 }, 25),
+  tn("그린타운(한양)", "중동", { 101: 80, 121: 1, 134: 79, 165: 45 }, 25),
+];
+
+test("buildTradeMap: 그린타운 4개 단지는 괄호 안 건설사 이름으로 갈린다", () => {
+  assert.deepEqual(namesByComplex(buildTradeMap(GREEN_COMPLEXES, GREEN_TRADES)), {
+    "1407": ["그린타운(금호)", "그린타운(한양)"],
+    "1408": ["그린타운(삼성)", "그린타운(우성1)"],
+    "1409": ["그린타운(우성2)"],
+    "1410": ["그린타운(한신)"],
+  });
+});
+
+test("buildTradeMap: 매물 이력이 없는 단지도 괄호 안 이름으로 갈린다", () => {
+  const noProfile = GREEN_COMPLEXES.map((c) => ({ ...c, areas: {}, topFloor: null }));
+  const got = namesByComplex(buildTradeMap(noProfile, GREEN_TRADES));
+  assert.deepEqual(got["1407"], ["그린타운(금호)", "그린타운(한양)"]);
+  assert.deepEqual(got["1410"], ["그린타운(한신)"]);
+  assert.deepEqual(got["1409"], ["그린타운(우성2)"]);
+});
+
+// ── 제보 사례 2: 부평 부개동 대동 ────────────────────────────────────────
+
+test("buildTradeMap: 지번 괄호가 다른 대동 두 단지는 각자 거래명만 갖는다", () => {
+  const rows = buildTradeMap(
+    [
+      cx("2328", "대동(477-1)", "부개동", { 40: 10, 43: 12, 46: 12, 48: 6, 49: 4, 51: 4, 53: 1, 57: 3 }, 6, "28237"),
+      cx("22322", "대동(494-1)", "부개동", { 84: 47 }, 15, "28237"),
+    ],
+    [
+      tn("대동", "부개동", { 40: 107, 43: 133, 46: 89, 48: 81, 49: 3, 51: 37, 53: 28, 57: 33 }, 6, "28237"),
+      tn("대동(494-1)", "부개동", { 84: 424 }, 15, "28237"),
+    ]
+  );
+  assert.deepEqual(namesByComplex(rows), { "2328": ["대동"], "22322": ["대동(494-1)"] });
+});
+
+// ── 제보 사례 3: 부평 산곡동 뉴서울 ──────────────────────────────────────
+
+test("buildTradeMap: 이름으로 못 가르는 뉴서울 1·2차는 면적이 더 맞는 쪽으로 갈린다", () => {
+  const rows = buildTradeMap(
+    [
+      cx("2339", "뉴서울1차", "산곡동", { 57: 5, 66: 4, 74: 5, 84: 14, 105: 8 }, 18, "28237"),
+      cx("2340", "뉴서울2차", "산곡동", { 74: 13, 84: 34, 129: 14 }, 17, "28237"),
+    ],
+    [
+      tn("뉴서울(264-1)", "산곡동", { 74: 79, 84: 153, 129: 37 }, 17, "28237"),
+      tn("뉴서울아파트", "산곡동", { 57: 10, 66: 36, 74: 57, 84: 274, 105: 27 }, 18, "28237"),
+    ]
+  );
+  assert.deepEqual(namesByComplex(rows), { "2339": ["뉴서울아파트"], "2340": ["뉴서울(264-1)"] });
+});
+
+// ── 제보 사례 4: 부천 중동 복사골 ────────────────────────────────────────
+
+test("buildTradeMap: 복사골(5층·41㎡)과 복사골건영은 면적으로 갈린다", () => {
+  const rows = buildTradeMap(
+    [
+      cx("10962", "복사골", "중동", { 41: 6 }, 5),
+      cx("25776", "복사골건영", "중동", { 39: 22, 56: 43, 78: 18, 84: 43 }, 19),
+    ],
+    [
+      tn("복사골", "중동", { 41: 51, 50: 5 }, 5),
+      tn("복사골(건영)", "중동", { 78: 78, 84: 143 }, 19),
+      tn("복사골아파트", "중동", { 39: 165, 56: 312 }, 15),
+    ]
+  );
+  assert.deepEqual(namesByComplex(rows), {
+    "10962": ["복사골"],
+    "25776": ["복사골(건영)", "복사골아파트"],
+  });
+});
+
+// ── 제보 사례 5·6·7: 이름으로 못 푸는 곳은 수동 지정 ─────────────────────
+
+const BUPYEONG_TRADES = [
+  tn("부평LH2단지", "부평동", { 59: 298, 84: 202, 108: 52 }, 15, "28237"),
+  tn("센트럴아파트", "부평동", { 56: 10, 59: 3, 60: 1, 61: 2 }, 12, "28237"),
+];
+const BUPYEONG_FOREST = cx("103413", "부평센트럴포레스트", "부평동", { 59: 33, 84: 71, 108: 13 }, 15, "28237");
+
+test("buildTradeMap: 개명한 부평센트럴포레스트는 수동 지정으로 부평LH2단지에 붙는다", () => {
+  const rows = buildTradeMap([BUPYEONG_FOREST], BUPYEONG_TRADES, TRADE_MAP_OVERRIDES);
+  assert.deepEqual(namesByComplex(rows), { "103413": ["부평LH2단지"] });
+});
+
+test("buildTradeMap: 수동 지정으로만 풀리는 매핑 없는 단지", () => {
+  const rows = buildTradeMap(
+    [
+      cx("3864", "세종주공6단지", "산본동", { 58: 154, 84: 12 }, 25, "41410"),
+      cx("3564", "동양2차", "소하동", { 59: 5, 84: 8, 119: 13 }, 25, "41210"),
+      cx("9347", "성원이화1차", "오전동", { 59: 3, 84: 5, 118: 11 }, 22, "41430"),
+    ],
+    [
+      tn("세종", "산본동", { 58: 1507, 84: 115 }, 25, "41410"),
+      tn("동양메이저1차", "소하동", { 59: 32, 84: 45, 117: 14, 121: 28 }, 24, "41210"),
+      tn("동양메이저2차", "소하동", { 59: 56, 84: 284, 119: 107 }, 25, "41210"),
+      tn("성원1차이화", "오전동", { 59: 69, 84: 101, 118: 72 }, 22, "41430"),
+      tn("성원2차이화", "오전동", { 59: 31, 84: 42, 114: 15, 141: 13 }, 17, "41430"),
+    ],
+    TRADE_MAP_OVERRIDES
+  );
+  assert.deepEqual(namesByComplex(rows), {
+    "3864": ["세종"],
+    "3564": ["동양메이저2차"],
+    "9347": ["성원1차이화"],
+  });
+});
+
+test("buildTradeMap: 규칙만으로 풀리는 매핑 없던 단지 (괄호 안 이름·마을 이름)", () => {
+  const rows = buildTradeMap(
+    [
+      cx("55", "건영3차", "신림동", { 58: 17, 69: 30, 84: 12 }, 15, "11620"),
+      cx("1414", "꿈삼환한진", "중동", { 59: 7, 81: 19, 101: 3, 134: 46 }, 22),
+      cx("1421", "미리내롯데", "중동", { 64: 14, 71: 5, 84: 10 }, 26),
+      cx("8283", "미리내은하수타운", "중동", { 33: 100, 42: 15, 54: 12 }, 20),
+      cx("1419", "미리내금호,한양,한신", "중동", { 41: 37, 84: 28 }, 25),
+      cx("1420", "미리내동성", "중동", { 52: 37, 84: 25 }, 25),
+      cx("3611", "백송풍림아이원", "상동", { 59: 29 }, 23),
+    ],
+    [
+      tn("LIG대학마을(건영아파트3차)", "신림동", { 58: 166, 69: 158, 84: 185 }, 15, "11620"),
+      tn("건영1", "신림동", { 41: 153, 60: 92, 74: 66 }, 12, "11620"),
+      tn("건영2", "신림동", { 43: 83, 59: 78, 73: 32 }, 13, "11620"),
+      tn("건영4", "신림동", { 84: 129 }, 19, "11620"),
+      tn("꿈마을(건영)", "중동", { 59: 28, 85: 55, 101: 12, 133: 38 }, 20),
+      tn("꿈마을(동아)", "중동", { 59: 46, 84: 92, 101: 19, 134: 48 }, 22),
+      tn("꿈마을(삼환)", "중동", { 59: 33, 81: 94, 101: 16, 134: 47 }, 22),
+      tn("꿈마을(서안)", "중동", { 59: 43, 84: 53, 101: 12, 133: 28 }, 20),
+      tn("꿈마을(한진)", "중동", { 59: 46, 81: 86, 101: 26, 134: 42 }, 22),
+      tn("미리내마을(금호)", "중동", { 41: 135, 84: 82 }, 25),
+      tn("미리내마을(동성)", "중동", { 52: 220, 78: 83, 84: 334 }, 25),
+      tn("미리내마을(롯데1)", "중동", { 33: 368, 42: 152 }, 15),
+      tn("미리내마을(롯데2)", "중동", { 64: 208, 71: 156, 84: 165 }, 26),
+      tn("미리내마을(삼성)", "중동", { 33: 102, 42: 27, 54: 180 }, 20),
+      tn("미리내마을(우성)", "중동", { 33: 337, 42: 98 }, 17),
+      tn("미리내마을(한신)", "중동", { 41: 124, 84: 73 }, 23),
+      tn("미리내마을(한양)", "중동", { 41: 147, 84: 109 }, 25),
+      tn("백송마을(동남디아망)", "상동", { 83: 215, 84: 112 }, 23),
+      tn("백송마을(상록LG)", "상동", { 84: 297 }, 24),
+      tn("백송마을(풍림아이원)", "상동", { 59: 634 }, 23),
+    ]
+  );
+  assert.deepEqual(namesByComplex(rows), {
+    "55": ["LIG대학마을(건영아파트3차)"],
+    "1414": ["꿈마을(삼환)", "꿈마을(한진)"],
+    "1421": ["미리내마을(롯데2)"],
+    "8283": ["미리내마을(롯데1)", "미리내마을(삼성)", "미리내마을(우성)"],
+    "1419": ["미리내마을(금호)", "미리내마을(한신)", "미리내마을(한양)"],
+    "1420": ["미리내마을(동성)"],
+    "3611": ["백송마을(풍림아이원)"],
+  });
+});
+
+test("buildTradeMap: 소사본동 '주공'은 면적 조건으로 주공1단지와 주공3단지에 나뉜다", () => {
+  const rows = buildTradeMap(
+    [
+      cx("3960", "주공1단지", "소사본동", { 37: 14, 58: 85 }, 15, "41194"),
+      cx("18957", "주공3단지", "소사본동", { 59: 24 }, 20, "41194"),
+      cx("14462", "소새울역중흥S클래스", "소사본동", { 75: 21, 84: 82 }, 20, "41194"),
+    ],
+    [
+      tn("주공", "소사본동", { 37: 143, 58: 892, 59: 253 }, 20, "41194"),
+      tn("주공뜨란채", "소사본동", { 75: 148, 84: 585 }, 20, "41194"),
+      tn("소새울역중흥에스클래스", "소사본동", { 75: 13, 84: 71 }, 20, "41194"),
+    ],
+    TRADE_MAP_OVERRIDES
+  );
+  const sorted = [...rows].sort((a, b) => (a.complexNo + a.aptName).localeCompare(b.complexNo + b.aptName));
+  assert.deepEqual(sorted, [
+    { complexNo: "14462", sgg: "41194", umd: "소사본동", aptName: "소새울역중흥에스클래스", areaMin: null, areaMax: null },
+    { complexNo: "14462", sgg: "41194", umd: "소사본동", aptName: "주공뜨란채", areaMin: null, areaMax: null },
+    { complexNo: "18957", sgg: "41194", umd: "소사본동", aptName: "주공", areaMin: 59, areaMax: null },
+    { complexNo: "3960", sgg: "41194", umd: "소사본동", aptName: "주공", areaMin: null, areaMax: 59 },
+  ]);
+});
+
+// ── 수동 지정의 경계 ─────────────────────────────────────────────────────
+
+const OVERRIDE_SAMPLE: TradeMapOverride[] = [
+  { complexNo: "103413", name: "부평센트럴포레스트", umd: "부평동", trades: [{ aptName: "부평LH2단지" }], note: "시험" },
+];
+
+test("buildTradeMap: 수동 지정이 없으면 이름 포함 규칙대로 센트럴아파트에 붙는다", () => {
+  assert.deepEqual(namesByComplex(buildTradeMap([BUPYEONG_FOREST], BUPYEONG_TRADES)), {
+    "103413": ["센트럴아파트"],
+  });
+});
+
+test("buildTradeMap: 수동 지정한 거래명이 그 동에 없으면 그 줄은 만들지 않는다", () => {
+  const rows = buildTradeMap([BUPYEONG_FOREST], [BUPYEONG_TRADES[1]], OVERRIDE_SAMPLE);
+  assert.deepEqual(rows, []);
+});
+
+test("buildTradeMap: 수동 지정한 단지가 없으면 아무 줄도 더하지 않는다", () => {
+  const other = cx("999", "센트럴아파트", "부평동", { 56: 5 }, 12, "28237");
+  assert.deepEqual(namesByComplex(buildTradeMap([other], BUPYEONG_TRADES, OVERRIDE_SAMPLE)), {
+    "999": ["센트럴아파트"],
+  });
+});
+
+// ── 면적 대조의 경계 ─────────────────────────────────────────────────────
+
+test("buildTradeMap: 이름이 같고 후보가 하나뿐이면 면적이 안 겹쳐도 남긴다", () => {
+  const rows = buildTradeMap(
+    [cx("157025", "글로리아", "심곡동", { 84: 3 }, 20, "41194")],
+    [tn("글로리아", "심곡동", { 25: 1, 59: 4, 73: 2 }, 20, "41194")]
+  );
+  assert.deepEqual(namesByComplex(rows), { "157025": ["글로리아"] });
+});
+
+const WEAK_TRADE = (n: number) => [tn("마곡서광(치현마을)", "방화동", { 59: n }, 16, "11500")];
+
+test("buildTradeMap: 이름이 일부만 맞고 면적이 전혀 안 겹치면 버린다 (매물 3건·거래 5건 이상)", () => {
+  const c = cx("10010", "마곡서광2차", "방화동", { 100: 3 }, 11, "11500");
+  assert.deepEqual(buildTradeMap([c], WEAK_TRADE(5)), []);
+});
+
+test("buildTradeMap: 매물이 2건뿐이면 면적이 안 겹쳐도 버리지 않는다", () => {
+  const c = cx("10010", "마곡서광2차", "방화동", { 100: 2 }, 11, "11500");
+  assert.deepEqual(namesByComplex(buildTradeMap([c], WEAK_TRADE(5))), { "10010": ["마곡서광(치현마을)"] });
+});
+
+test("buildTradeMap: 거래가 4건뿐이면 면적이 안 겹쳐도 버리지 않는다", () => {
+  const c = cx("10010", "마곡서광2차", "방화동", { 100: 3 }, 11, "11500");
+  assert.deepEqual(namesByComplex(buildTradeMap([c], WEAK_TRADE(4))), { "10010": ["마곡서광(치현마을)"] });
+});
+
+test("buildTradeMap: 면적 차이 1㎡ 는 겹치는 것으로 본다", () => {
+  const c = cx("10010", "마곡서광2차", "방화동", { 60: 3 }, 11, "11500");
+  assert.deepEqual(namesByComplex(buildTradeMap([c], WEAK_TRADE(5))), { "10010": ["마곡서광(치현마을)"] });
+});
+
+test("buildTradeMap: 프로필이 같은 A·B단지는 한 거래명을 함께 쓴다", () => {
+  const rows = buildTradeMap(
+    [
+      cx("A", "부천중동역푸르지오2차A단지", "송내동", { 59: 20, 84: 30 }, 20, "41194"),
+      cx("B", "부천중동역푸르지오2차B단지", "송내동", { 59: 25, 84: 28 }, 20, "41194"),
+    ],
+    [tn("중동역푸르지오2차", "송내동", { 59: 150, 84: 200 }, 20, "41194")]
+  );
+  assert.deepEqual(namesByComplex(rows), { A: ["중동역푸르지오2차"], B: ["중동역푸르지오2차"] });
+});
+
+test("buildTradeMap: 결과 순서는 입력 순서와 무관하다", () => {
+  const a = buildTradeMap(GREEN_COMPLEXES, GREEN_TRADES);
+  const b = buildTradeMap([...GREEN_COMPLEXES].reverse(), [...GREEN_TRADES].reverse());
+  assert.deepEqual(a, b);
+});
+
+test("buildTradeMap: 단지도 거래도 없으면 빈 배열", () => {
+  assert.deepEqual(buildTradeMap([], []), []);
+});
+
+// ── 이름 등급 ────────────────────────────────────────────────────────────
+
+test("nameTier: 같은 이름 (표기 차이만 있음) = 4", () => {
+  assert.equal(nameTier("미리내동성", "미리내마을(동성)"), 4);
+  assert.equal(nameTier("그린타운우성2차", "그린타운(우성2)"), 4);
+  assert.equal(nameTier("복사골건영", "복사골(건영)"), 4);
+  assert.equal(nameTier("현대(813)", "현대(813-0)"), 4);
+  assert.equal(nameTier("미도아파트2차", "미도2차"), 4);
+  assert.equal(nameTier("e편한세상광명", "이편한세상광명"), 4);
+  assert.equal(nameTier("주공제1단지", "주공1단지"), 4);
+  assert.equal(nameTier("한울(272-10,주상복합)", "한울(272-10)"), 4);
+  assert.equal(nameTier("종암SK", "종암에스케이"), 4);
+});
+
+test("nameTier: 괄호 안 이름이 단지명에 들어 있음 = 3", () => {
+  assert.equal(nameTier("그린타운금호한양", "그린타운(금호)"), 3);
+  assert.equal(nameTier("그린타운삼성,우성", "그린타운(우성1)"), 3);
+  assert.equal(nameTier("꿈삼환한진", "꿈마을(한진)"), 3);
+  assert.equal(nameTier("건영3차", "LIG대학마을(건영아파트3차)"), 3);
+});
+
+test("nameTier: 괄호 밖 이름만 같음 = 2, 한쪽이 다른 쪽을 포함 = 1", () => {
+  assert.equal(nameTier("대동(477-1)", "대동"), 2);
+  assert.equal(nameTier("그린타운금호한양", "그린타운(삼성)"), 1);
+  assert.equal(nameTier("뉴서울1차", "뉴서울아파트"), 1);
+  assert.equal(nameTier("미리내은하수타운", "미리내마을(롯데1)"), 1);
+});
+
+test("nameTier: 후보가 아님 = 0", () => {
+  assert.equal(nameTier("대동(477-1)", "대동(494-1)"), 0); // 지번이 다름
+  assert.equal(nameTier("계명(56-29)", "계명(350-34)"), 0);
+  assert.equal(nameTier("만수주공11단지", "만수주공1단지"), 0); // 숫자가 이어지는 자리에서 잘린 포함
+  assert.equal(nameTier("주공1단지", "주공"), 0); // 두 글자 이름은 포함으로 보지 않음
+  assert.equal(nameTier("세종주공6단지", "세종"), 0);
+  assert.equal(nameTier("아파트", "마을"), 0); // 정규화하면 빈 이름
+});
+
+test("nameTier: 숫자 경계가 맞는 포함은 후보다", () => {
+  assert.equal(nameTier("만수주공11단지", "주공11단지"), 1);
+});
